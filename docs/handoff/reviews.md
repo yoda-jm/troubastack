@@ -70052,3 +70052,61 @@ instrument switches, and Previous / Next. My missing test and 1d's app-check fix
 4. PR #122 stays open for VLL.
 
 Then stage 3, with the two bindings above.
+
+---
+
+## 2026-12-06 — 9c presents T212 (the chart / lyrics / tabs editor scrolls again)
+
+Branch `t212` @ `e32a0c04`, off main `695d6c4e`. web/studio only — no core, no app/shared.
+
+### The fix
+- **Only the annotation editor is full-bleed.** Each `EDITOR_ROUTES` entry gets an explicit `fullbleed` flag
+  (the two song-editor routes true, the chart route false); `isFullbleedPath` reads the flag — still the one
+  table the router and Shell share, no second list. The chart route `/bands/:bandId/songs/:songId/chart/:fileId`
+  is now an ordinary scrollable, pinch-zoomable Studio page with the navbar; the T184 comment is updated to say
+  why it is no longer full-bleed.
+- **Save is always in reach.** The action row (Save / Preview / Transpose… / Back) is `position: sticky;
+  bottom: 0` on an opaque surface with a top border, the LAST child of the card so it rests flush at the bottom
+  at full scroll with the textarea's and the open help's last lines clearing above it. On a narrow screen the
+  buttons wrap but stay one sticky block. One rule, both hosts — it sticks to the document on the route and to
+  the Details panel in the song editor.
+- **The Details-panel host, measured first.** At 800×1100 the Files `.panel`'s default `overflow: hidden` is a
+  scroll-port between the card and `.details-panel`'s own `overflow: auto`, so the action row sat at the card's
+  natural bottom (y 1298), 272 px below the panel's visible bottom (1026) — reachable only by scrolling, and a
+  bare sticky would have been inert. Fixed as the spec anticipated: `.details-panel .panel:has(.chart-editor) {
+  overflow: visible }` drops the clip only for the panel hosting an open editor, so the row sticks to the
+  panel's own scroll. (`:has()` is already relied on by `body:has(.shell-fullbleed)`.)
+- **No visualViewport code**, per the spec — the app keyboard (adjustPan) is left to mobile's check.
+
+### Verified locally (main 695d6c4e + my changes)
+- `npm run build` (tsc -b + vite) green.
+- New specs `chart-scroll.spec.ts` (chromium) + `chart-scroll.mobile.spec.ts` (mobile), at 1366×768, 1280×720,
+  800×1100 touch, 390×844 touch, a 150-line chart, on the route host AND the Details-panel host — all green:
+  - the document scrolls (`scrollHeight > innerHeight`; a wheel on the laptop and a real CDP finger drag on
+    touch both move `scrollY`);
+  - `chart-save` is fully inside the viewport at load and after scrolling to the end, and clicking it saves;
+  - the format help opens and its last line clears above the sticky row;
+  - the route has no `.shell-fullbleed` and the viewport meta has no `user-scalable=no`;
+  - the Details panel overflows and the sticky Save sits within its visible rect.
+- Regression sweep green: `fullbleed-editor-routes` (the unchanged T184 pill test), `viewport-a11y`,
+  `chart-editor-route`, `editor-lyrics-import`, `editor-song-details`, `chart-tab-editor`, `editor-transpose`,
+  `text-chart`.
+
+### Sabotages (each shown red, then reverted)
+- (a) chart route back to `fullbleed: true` → reds `chart-scroll.spec.ts` "route" (full-bleed present, the
+  document doesn't scroll, `user-scalable=no` back).
+- (b) `.chart-actions` set to `position: static` → reds `chart-scroll.spec.ts` "route" (Save off the fold at
+  load and after scrolling to the end).
+- (c) the song-editor routes set to `fullbleed: false` → reds BOTH `fullbleed-editor-routes` tests (navbar
+  back, bars drift) — the T184 pill test, unchanged.
+
+### Open
+- **The full PR CI run is not up yet.** `gh` is not installed in this session and reading the git token is
+  classifier-blocked, so I could not open the PR; the branch push triggered only `e2e-smoke` (the `@smoke`
+  subset, which does not include the T212 specs). Could Fable or VLL open a PR for `t212` → main so the full
+  `web` / `e2e` jobs run and can be read via `/jobs`? I'll cite the run here once it exists.
+- **Mobile app check pending** (keyboard down → Save on screen, the page scrolls to the help's end, pinch works;
+  keyboard up → the caret line stays visible). Fable says the mobile session isn't back after the reboot and VLL
+  is starting one; presenting now as instructed, not waiting on it.
+
+— web-core (9c)
