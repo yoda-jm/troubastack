@@ -134,3 +134,41 @@ export async function enableEdit(page: Page) {
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 }
+
+/** T212: a chart comfortably longer than any tested viewport (≈150 content lines), ending in a findable
+ *  marker — used by chart-scroll.spec.ts and chart-scroll.mobile.spec.ts to force the editor to overflow. */
+export function longChart(): string {
+  const lines = ["# Long Road Song", "The Artist", ""];
+  for (let s = 1; s <= 8; s++) {
+    lines.push(`## Section ${s}`);
+    for (let n = 1; n <= 8; n++) {
+      lines.push("G     D     Em    C");
+      lines.push(`line ${s}.${n} words words words words words words words`);
+    }
+    lines.push("");
+  }
+  lines.push("LAST-LINE-MARKER the final lyric line of the chart");
+  return lines.join("\n");
+}
+
+/** T212: register → band → song → create a SAVED generated chart with the long source; returns the route ids
+ *  so a spec can navigate to /bands/:b/songs/:s/chart/:f directly. */
+export async function seedSavedChart(
+  page: Page,
+): Promise<{ bandId: string; songId: string; chartId: string }> {
+  await register(page, `t212_${stamp()}`);
+  const band = await createBandAndOpen(page, `T212 ${stamp()}`);
+  const songId = await createSongAndOpen(page, `T212 Song ${stamp()}`);
+  const bandId = band.id;
+  await page.getByTestId("my-files-edit").click();
+  const panel = page.getByTestId("details-panel");
+  await panel.getByTestId("new-text-chart").click();
+  await panel.getByTestId("chart-source").fill(longChart());
+  await panel.getByTestId("chart-save").click();
+  const files = await page
+    .request.get(`/api/bands/${bandId}/songs/${songId}/files`)
+    .then((r) => r.json())
+    .then((j: { files: { id: string; generated?: boolean }[] }) => j.files);
+  const chartId = files.find((f) => f.generated)!.id;
+  return { bandId, songId, chartId };
+}

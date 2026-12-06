@@ -412,7 +412,12 @@ A chart containing tablature always stays in one column.`}</pre>
           )}
         </div>
       )}
-      <div className="inline-form">
+      <ErrorBanner message={error} />
+      {/* T212: Save/Preview/Transpose/Back stay reachable without scrolling to the end — the row is sticky to
+          the bottom of whatever scrolls (the document on the /chart route, the Details panel in the song
+          editor). It is the LAST child so it rests flush at the card's bottom at full scroll, with the last
+          lines of the textarea and the open format help clearing above it. */}
+      <div className="inline-form chart-actions" data-testid="chart-actions">
         <button type="button" data-testid="chart-save" disabled={busy} onClick={() => void save()}>
           {busy ? "Saving…" : "Save chart"}
         </button>
@@ -442,7 +447,6 @@ A chart containing tablature always stays in one column.`}</pre>
           {cancelLabel ?? "Cancel"}
         </button>
       </div>
-      <ErrorBanner message={error} />
     </div>
   );
 }
