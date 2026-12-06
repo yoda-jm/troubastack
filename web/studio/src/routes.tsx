@@ -24,18 +24,27 @@ export const SONG_EDITOR_PATH = "/bands/:bandId/songs/:songId";
 export const SONG_EDITOR_VIA_SETLIST_PATH = "/bands/:bandId/setlists/:setlistId/songs/:songId";
 export const CHART_EDITOR_PATH = "/bands/:bandId/songs/:songId/chart/:fileId";
 
-/** The editor route table: path + the element to mount. App mounts these; isFullbleedPath reads their paths.
- *  Full-bleed includes the chart editor (the old path regex matched it by prefix; kept, now explicit). */
-export const EDITOR_ROUTES: { path: string; element: ReactElement }[] = [
-  { path: SONG_EDITOR_PATH, element: <SongEditor /> },
-  { path: SONG_EDITOR_VIA_SETLIST_PATH, element: <SongEditor /> },
-  { path: CHART_EDITOR_PATH, element: <ChartEditorPage /> },
+/** The editor route table: path + the element to mount + whether the route is FULL-BLEED. App mounts these;
+ *  isFullbleedPath reads the `fullbleed` flag, so router and shell still share ONE table — no second list to
+ *  drift (the T175→T184 lesson).
+ *
+ *  T212: the chart editor is NOT full-bleed. It inherited the lock by accident — T105's path regex matched
+ *  /songs/:id by prefix — and T184 kept it on purpose to preserve behaviour, which I (the reviewer) approved
+ *  without checking the page could live without scrolling. It cannot: it is an ordinary long form (header,
+ *  textarea, format help, transpose, action row) with no inner scroll container, so the 100svh overflow:hidden
+ *  lock cut off its end and put Save out of reach. Only the annotation song editor — a canvas with floating top
+ *  and bottom pills that must never scroll the document — is full-bleed. */
+export const EDITOR_ROUTES: { path: string; element: ReactElement; fullbleed: boolean }[] = [
+  { path: SONG_EDITOR_PATH, element: <SongEditor />, fullbleed: true },
+  { path: SONG_EDITOR_VIA_SETLIST_PATH, element: <SongEditor />, fullbleed: true },
+  { path: CHART_EDITOR_PATH, element: <ChartEditorPage />, fullbleed: false },
 ];
 
-/** True iff `pathname` is one of the editor routes (exact match, so a band or setlist page is never
- *  full-bleed). Derived from EDITOR_ROUTES, the same entries App mounts. */
+/** True iff `pathname` is a FULL-BLEED editor route — the flagged entries in EDITOR_ROUTES, the same table App
+ *  mounts. Drives .shell-fullbleed and the user-scalable=no viewport clamp, so the chart route (fullbleed:false)
+ *  is an ordinary scrollable, pinch-zoomable Studio page that keeps the navbar. */
 export function isFullbleedPath(pathname: string): boolean {
-  return EDITOR_ROUTES.some((r) => matchPath(r.path, pathname) != null);
+  return EDITOR_ROUTES.some((r) => r.fullbleed && matchPath(r.path, pathname) != null);
 }
 
 /** True iff `pathname` is the band Line-ups route (T211). The ONE predicate Shell and BandLayout share for the

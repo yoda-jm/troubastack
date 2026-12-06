@@ -331,10 +331,35 @@ input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
   background: var(--warn-bg, var(--surface-2)); color: var(--warn-fg, var(--fg));
   font-size: .85rem; font-weight: 600;
 }
-/* T105: the full-page chart editor route — the editor gets the whole viewport, not a dialog's leftovers. */
+/* T105/T212: the chart editor route — an ordinary scrollable Studio page (NOT full-bleed since T212), the editor
+   given the content width instead of a dialog's leftovers. The document scrolls; the action row stays reachable
+   via .chart-actions below. */
 .chart-route-page { display: flex; flex-direction: column; gap: .8rem; }
 .chart-route-back { align-self: flex-start; font-size: .9rem; }
 .chart-route-page .chart-editor { margin: 0; }
+
+/* T212 — the chart editor's action row (Save / Preview / Transpose… / Back). It is sticky to the bottom of
+   whatever scrolls it: the DOCUMENT on the /chart route (no full-bleed lock now) and the Details panel
+   (overflow:auto) in the full-bleed song editor. One rule, both hosts — the row just sticks to its nearest
+   scroll container. Negative margins bleed the opaque strip to the card's padding edges so chart text scrolls
+   cleanly under it, and -1.1rem bottom pulls it flush with the card's bottom so it rests there at full scroll
+   (it is the LAST child), the textarea's and the open help's last lines clearing above. On a narrow screen the
+   buttons wrap (inline-form flex-wrap) but stay one sticky block. */
+.chart-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: .25rem -1.25rem -1.1rem;
+  padding: .7rem 1.25rem calc(.7rem + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+/* T212 — in the Details panel the chart editor sits inside the Files `.panel`, whose default overflow:hidden is
+   a scroll-port between the card and the panel's own overflow:auto: it would swallow the sticky action row and
+   leave it inert (the row would scroll off the bottom). Drop the clip only for the Files panel that actually
+   hosts an open chart editor, so the row sticks to .details-panel's bottom — the same reachable Save as the
+   /chart route. (:has() is already relied on by body:has(.shell-fullbleed).) */
+.details-panel .panel:has(.chart-editor) { overflow: visible; }
 .hl-title, .hl-section { color: var(--accent); font-weight: 700; }
 .hl-chord { color: var(--ok-fg); font-weight: 700; }
 .hl-bold { color: var(--fg); font-weight: 700; }
