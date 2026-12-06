@@ -29,8 +29,8 @@ export const CHART_EDITOR_PATH = "/bands/:bandId/songs/:songId/chart/:fileId";
  *  drift (the T175→T184 lesson).
  *
  *  T212: the chart editor is NOT full-bleed. It inherited the lock by accident — T105's path regex matched
- *  /songs/:id by prefix — and T184 kept it on purpose to preserve behaviour, which I (the reviewer) approved
- *  without checking the page could live without scrolling. It cannot: it is an ordinary long form (header,
+ *  /songs/:id by prefix — and T184 kept it to preserve behaviour, and its review approved that without checking
+ *  the page could live without scrolling. It cannot: it is an ordinary long form (header,
  *  textarea, format help, transpose, action row) with no inner scroll container, so the 100svh overflow:hidden
  *  lock cut off its end and put Save out of reach. Only the annotation song editor — a canvas with floating top
  *  and bottom pills that must never scroll the document — is full-bleed. */

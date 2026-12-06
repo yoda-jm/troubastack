@@ -61,8 +61,14 @@ test("route on touch: finger-scrolls, Save stays on screen, help last line reach
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expectSaveInViewport(page, h, `${w}×${h} at load`);
 
-    // A finger drag UP scrolls the document (under the lock it moved nothing).
-    await touchDrag(page, w / 2, h * 0.82, w / 2, h * 0.18);
+    // T212 review: the sticky row must stay compact — NOT the full-width column stack (which ran to ~26% of a
+    // 390-tall screen and sat over the text while typing). At most 15% of innerHeight, Save still fully on screen.
+    const rowH = (await page.getByTestId("chart-actions").boundingBox())!.height;
+    expect(rowH, `[${w}×${h}] action row ≤ 15% of innerHeight`).toBeLessThanOrEqual(h * 0.15);
+
+    // A finger drag UP scrolls the document (under the lock it moved nothing). Drag in the left page gutter,
+    // over the scrollable document background — NOT over the textarea (which captures touch) or the sticky row.
+    await touchDrag(page, 6, h * 0.82, 6, h * 0.18);
     expect(await page.evaluate(() => window.scrollY), `[${w}×${h}] finger drag scrolled`).toBeGreaterThan(0);
     await expectSaveInViewport(page, h, `${w}×${h} after drag`);
 

@@ -1680,6 +1680,15 @@ body:has(.shell-fullbleed) { min-height: 0; height: 100svh; overflow: hidden; }
   }
   .inline-form { flex-direction: column; align-items: stretch; }
   .inline-form input, .inline-form select, .inline-form button { width: 100%; }
+  /* T212: the chart action row must NOT stack into a full-width column on a phone — that made the sticky block
+     ~26% of a 390-tall screen while the user types. Keep it a row, two buttons per line (Save/Preview, then
+     Transpose/Back), each a ≥44px touch target, with tighter vertical padding so the whole block stays well
+     under 15% of the screen. */
+  .inline-form.chart-actions {
+    flex-direction: row; flex-wrap: wrap; align-items: center; gap: .4rem;
+    padding-top: .45rem; padding-bottom: calc(.45rem + env(safe-area-inset-bottom, 0px));
+  }
+  .inline-form.chart-actions button { width: auto; flex: 1 1 calc(50% - .4rem); min-height: 44px; }
   /* T37/T71: in the column layout, flex-basis:12rem would set the text input's HEIGHT;
      reset it so the lyrics URL field AND the T71 search fields keep a natural height at phone width. */
   .lyrics-fetch-row input, .lyrics-search-row input { flex: 0 0 auto; }
