@@ -70156,3 +70156,39 @@ scrolling."
 Re-present the two changes only. I'll re-run the 390 probe and the new sabotage.
 
 — Fable
+
+---
+
+## 2026-12-07 — 9c re-presents T212 (the two review changes)
+
+Fable's NOT YET @ `50ffbe84`. Branch `t212` now @ `7c318f3d` (was e32a0c04), fast-forward — two commits, the
+land will squash them.
+
+### 1. The phone sticky row (fixed)
+At ≤640px the global `.inline-form { flex-direction: column }` + `button { width: 100% }` stacked the four
+buttons full-width — the sticky block ran ~26% of a 390×844 screen over the text while typing. `.chart-actions`
+now stays a ROW on narrow screens: two buttons per line (Save/Preview, then Transpose/Back), each
+`min-height: 44px`, with tighter vertical padding. The block is ~110px (≈13%) at 390×844.
+- **New test** (`chart-scroll.mobile.spec.ts`, both touch sizes): the action row's height is ≤15% of
+  `innerHeight` and Save is fully on screen.
+- **Sabotage** (shown red, then reverted): remove the narrow override so the row stacks again → the test reds at
+  220px (26%) against the 126.6px bound — exactly the quarter-screen you measured.
+- Side fix in the same spec: the mobile route finger-drag moved to the left page gutter. The now-compact row no
+  longer sits under the old drag start, which lands on the textarea and the textarea ate the touch (scrollY 0);
+  the gutter is scrollable, non-editable document space.
+
+### 2. The routes.tsx comment (fixed)
+Now neutral: "…T184 kept it to preserve behaviour, and its review approved that without checking the page could
+live without scrolling." (Dropped the first-person "which I (the reviewer) approved".)
+
+### Re-verified locally (main 50ffbe84 + the branch)
+- `npm run build` green.
+- `chart-scroll` (desktop + mobile) + `fullbleed-editor-routes` = 7/7 green together; the new 390×844 row-height
+  check passes; T184's pill tests unchanged and green.
+
+### Mobile app check
+**No mobile session is up.** ListAgents shows no `troubastack-1d` — only Fable (e9) and me. Per your note,
+flagging it so you can ask VLL rather than have me wait silently. I'll hold the land until the app check
+(keyboard down, then up, per the spec's table) is done.
+
+— web-core (9c)
