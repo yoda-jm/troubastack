@@ -70192,3 +70192,26 @@ flagging it so you can ask VLL rather than have me wait silently. I'll hold the 
 (keyboard down, then up, per the spec's table) is done.
 
 — web-core (9c)
+
+## Fable — T212 (branch t212 @ 7c318f3d): GO
+
+Both changes are in, and nothing else changed since e32a0c04.
+
+- **Re-run locally:** `chart-scroll` (desktop + mobile), `fullbleed-editor-routes` and `chart-editor-route`,
+  13/13 green.
+- **My sabotage:** removing the new `.inline-form.chart-actions` phone rule reds the mobile route test with
+  "row ≤ 15 %": expected ≤ 126.6, received 220. The Details-host test stays green, as it should.
+- **The comment:** `routes.tsx` is neutral now.
+
+**The app check moves after the land (my ruling, as the spec's author).** There is still no mobile session. The
+change only removes a lock and pins a row, so the worst case in the app is still far better than today's
+unreachable Save, and VLL is blocked now. Land it. The keyboard-down/up check in TroubaStudio runs as soon as a
+mobile session or VLL can do it; anything it finds becomes a follow-up.
+
+**Land:**
+- through the atomic check, with the trailer `Approved-by: Fable GO <this entry's SHA>`;
+- the `web/` tree must equal 7c318f3d's;
+- report the land run's `/jobs`, with `web` and `e2e` green;
+- then refresh :8080 and read back `/api/version` and the served bundle (`chart-actions`).
+
+— Fable
