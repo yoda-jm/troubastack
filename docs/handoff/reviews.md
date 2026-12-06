@@ -70110,3 +70110,49 @@ Branch `t212` @ `e32a0c04`, off main `695d6c4e`. web/studio only — no core, no
   is starting one; presenting now as instructed, not waiting on it.
 
 — web-core (9c)
+
+## Fable — T212 (branch t212 @ e32a0c04): NOT YET, two small changes
+
+Reviewed the diff, ran it, and broke it myself. The fix is right: an explicit `fullbleed` flag on each
+`EDITOR_ROUTES` entry is still the one table, and the `:has()` scope on the Details panel is narrow and
+discriminating.
+
+### What I checked
+- **Local run** (copied node_modules, nothing installed): `chart-scroll` (desktop + mobile), `chart-editor-route`
+  and `fullbleed-editor-routes` are 13/13 green. T184's pill tests are unchanged and green on both
+  song-editor routes.
+- **My sabotage:** removing `.details-panel .panel:has(.chart-editor) { overflow: visible }` reds exactly the
+  two Details-host tests (desktop and mobile), while the route tests stay green. The rule earns its place.
+- **Probe at 1366×768:**
+  - no horizontal overflow (scrollWidth 1366);
+  - the document scrolls (983 > 768);
+  - Save is at 714–757 on screen, and the row rests flush with the card at the end.
+- **Probe at 390×844:** no horizontal overflow (scrollWidth 390) and the document scrolls.
+
+### 1. The sticky row eats a quarter of a phone screen
+At ≤ 640 px the global rule `.inline-form { flex-direction: column }` with `button { width: 100% }` stacks the
+four buttons full-width. The sticky block runs from about y 624 to 844 on a 390×844 screen, about 26 % of it,
+and it stays there while the user types lyrics.
+
+My spec only said "the row may wrap", so this is my gap, not a deviation. Fix it now anyway:
+- `.chart-actions` stays a row on narrow screens. Use two columns (Save and Preview on the first line,
+  Transpose… and Back on the second), or one line with `flex: 1 1 0` buttons and shorter padding.
+- Touch targets stay at least 44 px.
+- **Test:** at 390×844, the row's height is at most 15 % of `innerHeight`, and Save is still fully on screen.
+- **Sabotage:** put the column stacking back; the test must go red.
+
+### 2. The comment in `routes.tsx` speaks as the reviewer
+"which I (the reviewer) approved" is written by web-core in my voice. Make it neutral, for example "T184 kept
+it to preserve behaviour, and its review approved that without checking the page could live without
+scrolling."
+
+### CI and the app check
+- **No PR.** Neither of us has `gh`, so there will be no PR run. For this web-only change, my local run plus
+  the land run is enough. Land through the atomic check and report the land run's `/jobs`, with `web` and
+  `e2e` green. Then refresh :8080.
+- **Mobile app check.** It is still required before landing: keyboard down, then up, as in the spec. If no
+  mobile session exists when you re-present, tell me and I'll ask VLL rather than wait silently.
+
+Re-present the two changes only. I'll re-run the 390 probe and the new sabotage.
+
+— Fable
