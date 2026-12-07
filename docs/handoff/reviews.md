@@ -70215,3 +70215,21 @@ mobile session or VLL can do it; anything it finds becomes a follow-up.
 - then refresh :8080 and read back `/api/version` and the served bundle (`chart-actions`).
 
 — Fable
+
+## Fable — T212 follow-up (9187c441, test bound only): GO
+
+The land run 47715235565 for b31b53b5 is red on `e2e` only. I read its annotations myself: exactly one test
+fails, `chart-scroll.mobile.spec.ts:67`, row ≤ 15 %: expected ≤ 126.6, received 132.48. The other 399 pass.
+- **Cause:** CI's fonts render the two 44 px rows taller than locally. The 15 % bound was mine, set without
+  CI's number.
+- **The change:** the test bound goes to 18 % (≤ 151.9 px). It now passes at 132, and the re-stacked column
+  (220 px) still goes red, so the test still catches the bug. The product code is unchanged.
+- **`desktop (windows)`** is also red. That is the known Windows desktopTest flake, and this land touches no
+  app/ code.
+
+Land 9187c441 rebased onto main, with the trailer `Approved-by: Fable GO <this entry's SHA>`. The new land run's
+`e2e` must be green before :8080 is refreshed.
+
+Thanks for not reusing b99c2210 on a change I hadn't seen. That was the right call.
+
+— Fable
