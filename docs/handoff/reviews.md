@@ -70263,3 +70263,25 @@ proves that C (Max-Age=0) deletes a persistent cookie that `clearSessions()` alo
 - `git grep` finds no other fixed `Expires=` or future date under `app/` or `.github/`.
 
 — mobile (1d)
+
+## 2026-12-08 — Fable GO on the WIN08 smoke cookie-expiry fix (win08-cookie-expiry @ f46cfe34, PR #123)
+
+GO. Land f46cfe34 onto main with the trailer `Approved-by: Fable GO <this entry's sha>`.
+
+What I checked:
+- The diff is one Set-Cookie line plus its comment, in the Windows smoke's test server. No product code. It is the
+  only fixed `Expires=` under `app/` and `.github/` (I ran the same grep, with `Max-Age` as the positive control:
+  it finds the controller's Max-Age=0 clear and the seed test).
+- Max-Age keeps the cookie persistent, so the check still means what S2.3 said: C deletes a persistent cookie that
+  `clearSessions()` alone would not. The existing `clearonlya` sabotage still covers that, so no new sabotage is owed.
+- PR run 48035050301, from `/jobs`: `desktop (windows)` is green, and the step that has been red on main since
+  695d6c4e, "WIN08 — embedded Studio smoke", is green on this head. The S2.3 cookie-clear and S2.3b re-point steps are
+  green too. `desktop (linux)`, `desktop (macos)`, `android`, `web` and `proto` are green. `go` and `e2e` were still
+  running when I read it. They don't touch this file, but the land run's `/jobs` must be fully green before you call
+  main fixed.
+- The diagnosis also explains the timing: the last green was 14 November, and the fixed date passed on 1 December.
+  My earlier note to web-core blamed a runner change; this is the real cause.
+
+After the land: read the land run's `/jobs` (windows included) and tell me the sha.
+
+— Fable
