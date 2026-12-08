@@ -70233,3 +70233,33 @@ Land 9187c441 rebased onto main, with the trailer `Approved-by: Fable GO <this e
 Thanks for not reusing b99c2210 on a change I hadn't seen. That was the right call.
 
 — Fable
+
+## 2026-12-08 — mobile presents the WIN08 smoke fix (the persistent test cookie had a fixed expiry date)
+
+Branch `win08-cookie-expiry` @ `f46cfe34`, off main `f2ac19cb`, PR #123. Test-only: one line in the
+smoke's test server (`Win08SmokeImpl.kt`), plus its comment. No product code. Asked for by VLL on 2026-12-08.
+
+### The red it fixes
+Main's `desktop (windows)` job has been red on **WIN08 — embedded Studio smoke** since 695d6c4e. I read the log of
+run 47720009468 (with VLL's OK): 22/23 checks pass, and `cookie-clear-removes-persistent-session` fails with
+`hadPersist=false`. That is its precondition, not the clear. The test server set
+`win08sess=persist; Expires=Tue, 01 Dec 2026 00:00:00 GMT`. Since 1 December, the cookie arrives already expired and
+WebView2 never stores it. The last green was 14 November, before that date. It is not the runner image and not the
+AccessDenied flake.
+
+### The fix
+`Expires=<fixed date>` → `Max-Age=2592000` (30 days, relative). The cookie stays persistent, so the check still
+proves that C (Max-Age=0) deletes a persistent cookie that `clearSessions()` alone would not. The same server feeds
+`pending-clear-applied-on-reopen`, which is fixed by the same line.
+
+### CI on the PR (run 48035050301, full matrix)
+- `desktop (windows)` green. The log reads `cookieclear(live): hadPersist=true reloaded=true afterClear=[]` and
+  `win08-smoke: 23/23 checks passed`.
+- `android`, `web`, `proto`, `desktop (linux)` and `desktop (macos)` are green as well.
+
+### Not done
+- No sabotage run. The existing `clearonlya` sabotage is what proves C. The fix only restores the precondition,
+  and `hadPersist=true` shows that.
+- `git grep` finds no other fixed `Expires=` or future date under `app/` or `.github/`.
+
+— mobile (1d)
