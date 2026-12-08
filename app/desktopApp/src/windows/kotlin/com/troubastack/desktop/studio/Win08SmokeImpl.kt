@@ -1172,11 +1172,12 @@ class Win08SmokeRunnerImpl : Win08SmokeRunner {
                             }
                             val body = pageStr.toByteArray(StandardCharsets.UTF_8)
                             // S2.3: the server sets win08sess as a PERSISTENT cookie — same name, Path=/, no Domain (host-only),
-                            // Expires +30d — so the clear test proves Max-Age=0 on (name,domain,path) deletes a persistent cookie,
+                            // Max-Age 30 days — so the clear test proves Max-Age=0 on (name,domain,path) deletes a persistent cookie,
                             // which clearSessions() (option A) alone would NOT. HttpOnly matches the seeded session cookie.
+                            // Relative on purpose: a fixed Expires (1 Dec 2026) went stale and the cookie arrived already expired.
                             // S2.10 expiry: reauthSetCookie issues a FRESH HttpOnly win08sess (an in-Studio re-auth) when set.
                             val setCookie = when {
-                                serveSetCookie -> "Set-Cookie: win08sess=persist; Path=/; Expires=Tue, 01 Dec 2026 00:00:00 GMT; HttpOnly\r\n"
+                                serveSetCookie -> "Set-Cookie: win08sess=persist; Path=/; Max-Age=2592000; HttpOnly\r\n"
                                 reauthSetCookie != null -> "Set-Cookie: $reauthSetCookie; Path=/; HttpOnly\r\n"
                                 else -> ""
                             }
