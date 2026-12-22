@@ -1,5 +1,5 @@
 /**
- * Profile / account page (/me). Three sections: edit profile (displayName, email,
+ * Profile / account page (/me). Sections: edit profile (displayName, email,
  * avatar kind), change password, and a personal invite QR encoding `@username`
  * that a band admin can scan to invite this user. The QR is rendered client-side
  * (offline-safe) via the qrcode library to an inline SVG string.
@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import QRCode from "qrcode";
 import { ApiError, api, type AvatarKind } from "../api";
 import { useAuth } from "../auth";
+import { ConfirmEmailCode } from "../components/ConfirmEmailCode";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { Avatar } from "../components/Avatar";
 
@@ -27,6 +28,9 @@ export function Profile() {
         initialAvatar={user.avatarKind || "neutral"}
         onSaved={refresh}
       />
+      {user.email && user.emailVerified !== undefined && (
+        <EmailAccess key={user.email} email={user.email} confirmed={user.emailVerified} onConfirmed={refresh} />
+      )}
       <ChangePassword />
       <PersonalQR username={user.username} />
     </div>
@@ -121,6 +125,29 @@ function EditProfile({
         )}
       </form>
       <ErrorBanner message={error} />
+    </section>
+  );
+}
+
+/** EmailAccess (T213) says whether the saved address can log in, and confirms it. Not rendered when the server does
+ *  not offer email login. A card of its own, right under the address: its code form cannot nest in the profile form. */
+function EmailAccess({ email, confirmed, onConfirmed }: { email: string; confirmed: boolean; onConfirmed: () => Promise<void> }) {
+  return (
+    <section className="card email-code" data-testid="email-access">
+      <h2>Log in by email</h2>
+      {confirmed ? (
+        <p data-testid="email-confirmed">
+          <strong>{email}</strong> is confirmed. Anyone who can read this mailbox can log in to your account, even after
+          you change your password.
+        </p>
+      ) : (
+        <>
+          <p>
+            <strong>{email}</strong> is not confirmed yet. Confirm it to be able to log in without your password.
+          </p>
+          <ConfirmEmailCode email={email} onConfirmed={() => void onConfirmed()} />
+        </>
+      )}
     </section>
   );
 }

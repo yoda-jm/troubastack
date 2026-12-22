@@ -1,17 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError } from "../api";
+import { ApiError, api } from "../api";
 import { useAuth } from "../auth";
 import { AboutLink } from "../components/AboutLink";
 import { AuthWordmark } from "../components/AuthWordmark";
+import { EmailLogin } from "../components/EmailLogin";
 import { ErrorBanner } from "../components/ErrorBanner";
-
-// safeNext returns a same-origin in-app path from the ?next= param, or /bands.
-// Guards against open-redirects (must be a single leading slash, not //).
-function safeNext(raw: string | null): string {
-  if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;
-  return "/bands";
-}
+import { safeNext } from "../safeNext";
 
 export function Login() {
   const { login } = useAuth();
@@ -22,6 +17,17 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // T213: until the server says it offers email login, the page is what it always was.
+  const [emailOffered, setEmailOffered] = useState(false);
+  const [byEmail, setByEmail] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void api.emailLoginOffered().then((on) => live && setEmailOffered(on));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -41,6 +47,10 @@ export function Login() {
     <div className="auth-page">
       <AuthWordmark />
       <h1>Log in</h1>
+      {byEmail ? (
+        <EmailLogin next={next} onPassword={() => setByEmail(false)} />
+      ) : (
+      <>
       <form onSubmit={onSubmit} className="card">
         <ErrorBanner message={error} />
         <label>
@@ -68,6 +78,13 @@ export function Login() {
           {busy ? "Logging in…" : "Log in"}
         </button>
       </form>
+      {emailOffered && (
+        <button type="button" data-testid="email-login" onClick={() => setByEmail(true)}>
+          Email me a login link
+        </button>
+      )}
+      </>
+      )}
       <p>
         No account?{" "}
         <Link to={params.get("next") ? `/register?next=${encodeURIComponent(params.get("next")!)}` : "/register"}>

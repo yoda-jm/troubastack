@@ -17,6 +17,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 const CORE_PORT = process.env.E2E_CORE_PORT ?? "8091";
 const VITE_PORT = process.env.E2E_VITE_PORT ?? "5174";
+const EMAIL_CORE_PORT = process.env.E2E_EMAIL_CORE_PORT ?? "8092";
+const SMTP_PORT = process.env.E2E_SMTP_PORT ?? "8093";
 const BASE_URL = `http://localhost:${VITE_PORT}`;
 
 export default defineConfig({
@@ -58,6 +60,19 @@ export default defineConfig({
       // preview's mDNS advertisement while both are up.
       command: `cd ../../core && TROUBA_APP_STORE=mem TROUBA_STORE=mem TROUBA_NO_MDNS=1 TROUBACORE_ADDR=:${CORE_PORT} go run ./cmd/troubacore`,
       url: `http://localhost:${CORE_PORT}/healthz`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+    {
+      // T213: the same core with email login ON. Only email-login.spec.ts talks to it (it runs the SMTP server and
+      // reroutes its pages' /api here); every other spec keeps the default, off.
+      command:
+        `cd ../../core && TROUBA_APP_STORE=mem TROUBA_STORE=mem TROUBA_NO_MDNS=1 TROUBACORE_ADDR=:${EMAIL_CORE_PORT} ` +
+        `TROUBA_EMAIL_LOGIN=true TROUBA_SMTP_HOST=127.0.0.1 TROUBA_SMTP_PORT=${SMTP_PORT} TROUBA_SMTP_TLS=false ` +
+        `TROUBA_SMTP_FROM=band@example.org TROUBA_PUBLIC_URL=${BASE_URL} go run ./cmd/troubacore`,
+      url: `http://localhost:${EMAIL_CORE_PORT}/healthz`,
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: "pipe",

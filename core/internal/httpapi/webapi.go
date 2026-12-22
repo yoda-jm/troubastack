@@ -219,7 +219,7 @@ func (a *WebAPI) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setSession(w, token)
-	writeJSON(w, http.StatusOK, map[string]any{"user": u.Public()})
+	writeJSON(w, http.StatusOK, a.meBody(u))
 }
 
 // setSession hands the browser its session — the same cookie whichever way the person logged in.

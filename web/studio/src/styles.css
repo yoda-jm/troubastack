@@ -230,6 +230,13 @@ input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
   padding: 1.5rem;
 }
 .auth-page h1 { text-align: center; }
+/* T213: the emailed code. Wide digits, as the email prints them. */
+.email-code { display: flex; flex-direction: column; gap: .7rem; }
+.email-code p, .email-code h2 { margin: 0; }
+.email-code > button { align-self: flex-start; }
+.auth-page .email-code > button { align-self: stretch; }
+.email-code input[autocomplete="one-time-code"] { font-family: var(--font-mono); font-size: 1.2rem; letter-spacing: .12em; }
+.email-code-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .auth-page > p { text-align: center; color: var(--muted); }
 /* BRAND11: the "About TroubaStudio" link — tertiary to the login/register toggle above it, so a touch
    smaller and set apart. Signed-out visitors' only route to the project page. */

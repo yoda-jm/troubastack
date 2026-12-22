@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"fmt"
+	"mime"
 	"net/http"
 
 	"troubastack/core/internal/app"
@@ -15,7 +17,7 @@ func (a *WebAPI) authMethods(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"password": true, "email": a.svc.EmailLoginEnabled()})
 }
 
-// meBody is the caller's own account. emailVerified appears only when the server offers email login, so an
+// meBody is the caller's own account, as every login and /api/me answer it. emailVerified appears only when the server offers email login, so an
 // instance without it answers exactly as before.
 func (a *WebAPI) meBody(u app.User) map[string]any {
 	body := map[string]any{"user": u.Public()}
@@ -42,6 +44,9 @@ func (a *WebAPI) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *WebAPI) verifyEmailLogin(w http.ResponseWriter, r *http.Request) {
+	if !a.requireJSON(w, r) {
+		return
+	}
 	in, ok := decodeEmailCode(w, r)
 	if !ok {
 		return
@@ -61,7 +66,21 @@ func (a *WebAPI) previewEmailLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *WebAPI) useEmailLink(w http.ResponseWriter, r *http.Request) {
+	if !a.requireJSON(w, r) {
+		return
+	}
 	a.finishEmailLogin(w)(a.svc.LoginWithEmailLink(r.PathValue("token")))
+}
+
+// requireJSON guards the two calls that open a session without a password. Another site's form can post here
+// but cannot send this content type, so it cannot log a visitor in to an account of its choosing. With the
+// feature off the call goes through, to get the usual 404.
+func (a *WebAPI) requireJSON(w http.ResponseWriter, r *http.Request) bool {
+	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct == "application/json" || !a.svc.EmailLoginEnabled() {
+		return true
+	}
+	writeErr(w, fmt.Errorf("%w: send application/json", app.ErrUnsupportedMedia))
+	return false
 }
 
 func (a *WebAPI) finishEmailLogin(w http.ResponseWriter) func(app.User, string, string, error) {
@@ -71,7 +90,9 @@ func (a *WebAPI) finishEmailLogin(w http.ResponseWriter) func(app.User, string, 
 			return
 		}
 		a.setSession(w, token)
-		writeJSON(w, http.StatusOK, map[string]any{"user": u.Public(), "next": next})
+		body := a.meBody(u)
+		body["next"] = next
+		writeJSON(w, http.StatusOK, body)
 	}
 }
 

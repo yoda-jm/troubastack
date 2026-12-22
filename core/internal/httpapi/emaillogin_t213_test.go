@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,8 +115,22 @@ func TestEmailLoginOverHTTP(t *testing.T) {
 	if str(t, body, "username") != "ann" || body["email"] != nil || len(resp.Cookies()) != 0 {
 		t.Fatalf("preview = %v", body)
 	}
-	resp, _ = phone.do(http.MethodPost, api, nil)
+	// Another site's form cannot use it, nor a code: a form cannot send application/json.
+	for _, path := range []string{api, "/api/auth/email/verify"} {
+		for _, ct := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
+			resp, err := http.Post(srv.URL+path, ct, strings.NewReader("{}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			mustStatus(t, resp, http.StatusUnsupportedMediaType)
+		}
+	}
+	resp, body = phone.do(http.MethodPost, api, nil)
 	mustStatus(t, resp, http.StatusOK)
+	if string(body["emailVerified"]) != "true" {
+		t.Fatalf("login answer = %v", body)
+	}
 	resp, _ = phone.do(http.MethodGet, "/api/me", nil)
 	mustStatus(t, resp, http.StatusOK)
 	resp, _ = phone.do(http.MethodPost, api, nil)

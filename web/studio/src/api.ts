@@ -14,7 +14,16 @@ export type User = {
   email?: string;
   avatarKind?: AvatarKind;
   createdAt: string;
+  /** The caller's own account only: is this address confirmed? Absent when the server does not offer email login
+   *  (T213), and then nothing about it is shown. */
+  emailVerified?: boolean;
 };
+
+/** An emailed code waiting to be typed. */
+export type EmailRequest = { requestId: string; expiresInSeconds: number };
+
+type SelfBody = { user: User; emailVerified?: boolean };
+const self = (r: SelfBody): User => ({ ...r.user, emailVerified: r.emailVerified });
 
 export type InviteLink = {
   id: string;
@@ -564,14 +573,36 @@ export const api = {
     request<{ user: User }>("POST", "/api/auth/register", input).then((r) => r.user),
 
   login: (input: { username: string; password: string }) =>
-    request<{ user: User }>("POST", "/api/auth/login", input).then((r) => r.user),
+    request<SelfBody>("POST", "/api/auth/login", input).then(self),
+
+  // Email login (T213). A server from before it has no such route: password only.
+  emailLoginOffered: () =>
+    request<{ email?: boolean }>("GET", "/api/auth/methods").then((r) => r.email === true, () => false),
+
+  requestEmailLogin: (email: string, next: string) =>
+    request<EmailRequest>("POST", "/api/auth/email/request", { email, next }),
+
+  verifyEmailLogin: (requestId: string, code: string) =>
+    request<SelfBody & { next: string }>("POST", "/api/auth/email/verify", { requestId, code }),
+
+  previewEmailLink: (token: string) =>
+    request<{ username: string; displayName: string }>("GET", `/api/auth/email/link/${encodeURIComponent(token)}`),
+
+  // The body is empty but must be there: the server only takes JSON here.
+  useEmailLink: (token: string) =>
+    request<SelfBody & { next: string }>("POST", `/api/auth/email/link/${encodeURIComponent(token)}`, {}),
+
+  requestEmailConfirm: () => request<EmailRequest>("POST", "/api/me/email/confirm-request"),
+
+  confirmEmail: (requestId: string, code: string) =>
+    request<SelfBody>("POST", "/api/me/email/confirm", { requestId, code }).then(self),
 
   logout: () => request<void>("POST", "/api/auth/logout"),
 
-  me: () => request<{ user: User }>("GET", "/api/me").then((r) => r.user),
+  me: () => request<SelfBody>("GET", "/api/me").then(self),
 
   updateProfile: (patch: { displayName?: string; email?: string; avatarKind?: AvatarKind }) =>
-    request<{ user: User }>("PATCH", "/api/me", patch).then((r) => r.user),
+    request<SelfBody>("PATCH", "/api/me", patch).then(self),
 
   changePassword: (currentPassword: string, newPassword: string) =>
     request<void>("POST", "/api/me/password", { currentPassword, newPassword }),

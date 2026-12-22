@@ -45,7 +45,9 @@ Also decided:
 | `POST /api/me/email/confirm-request` | yes | 202 `{requestId, expiresInSeconds}`; 429 at the send limit |
 | `POST /api/me/email/confirm` `{requestId, code}` | yes | `{user, emailVerified}` |
 
-- `GET` and `PATCH /api/me` carry `emailVerified` only while the option is on.
+- `GET` and `PATCH /api/me`, and every login, answer `emailVerified` only while the option is on.
+- `verify` and `link` take `Content-Type: application/json` only (415 otherwise), so another site's form cannot log a
+  visitor in to an account of its choosing.
 - The link is `<public_url>/login-email/<token>`. The address never comes from the request's Host header. With no
   `public_url` the email carries the code only.
 - 15 minutes, single use, 5 wrong codes, code bound to its request. Per account and address: 1 email a minute, 5 an
@@ -56,7 +58,7 @@ Also decided:
 
 - Login page: "Email me a login link" under the form, then the code field. `next` is kept.
 - `/login-email/:token`: "Log in as @name" and a button. The click consumes the link, the visit does not.
-- Profile: "Confirm this address" under the email field. Registration: the code step, skippable.
+- Profile: a "Log in by email" card under the profile form, with "Confirm this address". Registration: the code step, skippable.
 - The option off: every page is unchanged.
 
 ## Stage 3 — the app, and the invitation page

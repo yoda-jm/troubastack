@@ -7,6 +7,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./components/Shell";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
+import { EmailLink } from "./pages/EmailLink";
 import { ResetPassword } from "./pages/ResetPassword";
 import { Bands } from "./pages/Bands";
 import { BandLayout } from "./pages/BandLayout";
@@ -35,6 +36,8 @@ export function App() {
       <Route path="/register" element={<Register />} />
       {/* Public: a one-time reset link lands here (the token is the credential). */}
       <Route path="/reset-password/:token" element={<ResetPassword />} />
+      {/* Public: the link of a login email lands here (T213). */}
+      <Route path="/login-email/:token" element={<EmailLink />} />
 
       {/* Authenticated area — Shell enforces the auth guard. */}
       <Route element={<Shell />}>

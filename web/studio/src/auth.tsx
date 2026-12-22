@@ -10,7 +10,7 @@ type AuthState = {
   user: User | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
-  register: (input: { username: string; displayName: string; password: string; email?: string }) => Promise<void>;
+  register: (input: { username: string; displayName: string; password: string; email?: string }) => Promise<User>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 };
@@ -53,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Register does not set a session; log in immediately to get the cookie.
       const u = await api.login({ username: input.username, password: input.password });
       setUser(u);
+      return u;
     },
     [],
   );

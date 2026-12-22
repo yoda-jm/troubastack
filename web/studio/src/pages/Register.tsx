@@ -1,15 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError } from "../api";
+import { ApiError, api, type EmailRequest } from "../api";
 import { useAuth } from "../auth";
 import { AboutLink } from "../components/AboutLink";
 import { AuthWordmark } from "../components/AuthWordmark";
+import { ConfirmEmailCode } from "../components/ConfirmEmailCode";
 import { ErrorBanner } from "../components/ErrorBanner";
-
-function safeNext(raw: string | null): string {
-  if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;
-  return "/bands";
-}
+import { safeNext } from "../safeNext";
 
 export function Register() {
   const { register } = useAuth();
@@ -23,24 +20,45 @@ export function Register() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<EmailRequest | null>(null); // T213
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setBusy(true);
     try {
-      await register({
+      const u = await register({
         username,
         displayName: displayName || username,
         password,
         email: email || undefined,
       });
-      navigate(next, { replace: true });
+      // T213: the account exists from here on, so a code that cannot be sent never holds the person back.
+      const sent = u.email && u.emailVerified === false ? await api.requestEmailConfirm().catch(() => null) : null;
+      if (sent) setConfirming(sent);
+      else navigate(next, { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Registration failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  if (confirming) {
+    const done = () => navigate(next, { replace: true });
+    return (
+      <div className="auth-page">
+        <AuthWordmark />
+        <h1>Confirm your email</h1>
+        <div className="card email-code">
+          <p>Your account is ready. Confirm your address to be able to log in by email.</p>
+          <ConfirmEmailCode email={email} first={confirming} onConfirmed={done} />
+        </div>
+        <button type="button" data-testid="confirm-skip" onClick={done}>
+          Skip for now
+        </button>
+      </div>
+    );
   }
 
   return (
