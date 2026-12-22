@@ -1,5 +1,9 @@
 # Review-gate log — Architect/Reviewer verdicts
 
+> **FROZEN on 2026-12-22.** The gate is now the pull request (verdict = a PR comment starting with
+> GO / NOT YET) and each task leaves a short entry in [`docs/ledger/`](../ledger/README.md). See
+> [`CLAUDE.md`](../../CLAUDE.md). This file is read-only history: do not append to it.
+
 > **Catching up?** Start with a digest — everything landed, every decision, every
 > incident, with commit hashes; this log holds the full verdicts:
 > [`SUMMARY-2026-07-04-to-06.md`](SUMMARY-2026-07-04-to-06.md) (the weekend: bake loop

@@ -76,3 +76,7 @@ bands/
 # never be committable. Found untracked at the root on 2026-09-06, one `git add -A` from a leak.
 .*-backups/
 *-backups/
+
+# Claude Code: per-thread worktrees and local scheduler state. Skills and scripts under .claude/ are tracked.
+.claude/worktrees/
+.claude/scheduled_tasks.lock

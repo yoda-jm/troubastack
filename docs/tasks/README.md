@@ -3,7 +3,8 @@
 Each `Txx-*.md` file in this directory is a **self-contained task** written so a competent
 coding agent (or human) can execute it without reading the whole repo history. Files are
 numbered **in the order they were filed**, not in priority order — priority lives in each spec's
-own header and, authoritatively, in the review gate (`docs/handoff/reviews.md`).
+own header and, authoritatively, in the review gate (the task's PR; before 2026-12-22,
+`docs/handoff/reviews.md`).
 
 `docs/ARCHITECTURE.md` now tags each invariant **✅ enforced today** or **🎯 target**; this
 queue is what closes the 🎯 gaps (e.g. T09 for I1's codegen debt, I8's parity test).
@@ -74,6 +75,9 @@ now records **only what git cannot tell you**, and tells you how to derive the r
 
 ### Deriving current state (do this, don't trust a list)
 
+- **Since 2026-12-22 (see `CLAUDE.md`):** the gate is the task's PR, and why it was accepted is in
+  `docs/ledger/<task>.md` on main. Work in flight is in the PRs and the project's threads. The two
+  bullets below describe the frozen pre-2026-12-22 log.
 - **What landed, and why it was accepted:** `docs/handoff/reviews.md` — the review-gate log, newest at
   the bottom. Every task has a submission and a verdict; a landed task's verdict ends with "LAND IT"
   and its code commits carry an `Approved:` trailer.

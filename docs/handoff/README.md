@@ -1,5 +1,10 @@
 # Agent handoffs
 
+> **History since 2026-12-22.** Work now runs one thread per task from a Claude app project; the
+> entry point is [`CLAUDE.md`](../../CLAUDE.md), the gate is the PR, and decisions go in
+> [`docs/ledger/`](../ledger/README.md). The files below are kept for their background and gotchas,
+> not as current instructions.
+
 Per-agent handoff notes for the Claude Code agents working this repo. Point a fresh session at the
 file for its lane to continue seamlessly — each captures *how that agent works* and *what's done*,
 not the code (read the code + `docs/` for that).
