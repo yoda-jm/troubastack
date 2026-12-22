@@ -319,6 +319,32 @@ func TestChangingTheAddressEndsItsAccess(t *testing.T) {
 	}
 }
 
+// U+017F (long s) folds to "s" under strings.EqualFold, which the account lookup uses, but it is another mailbox.
+func TestEmailLookalikeIsAnotherMailbox(t *testing.T) {
+	const lookalike = "\u017fam@example.org"
+	r := newEmailRig(t, memrepo.New())
+	u := r.member("sam")
+
+	r.request(lookalike)
+	if m := r.next(); m.to != "sam@example.org" {
+		t.Fatalf("the login email went to %q, not to the confirmed address", m.to)
+	}
+	r.request("sam@example.org")
+	r.none("a lookalike must share the address's send limit")
+	r.now = r.now.Add(2 * time.Minute)
+
+	addr := lookalike
+	u, err := r.svc.UpdateProfile(u.ID, app.ProfilePatch{Email: &addr})
+	if err != nil || u.EmailVerified() {
+		t.Fatalf("moving to a lookalike kept the confirmation: %v", err)
+	}
+	if m := r.next(); m.kind != "changed" || m.to != "sam@example.org" {
+		t.Fatalf("the old address was not warned: %+v", m)
+	}
+	r.request(lookalike)
+	r.none("an unconfirmed lookalike")
+}
+
 func TestSavingTheSameAddressKeepsIt(t *testing.T) {
 	r := newEmailRig(t, memrepo.New())
 	u := r.member("ann")

@@ -212,7 +212,7 @@ func (s *Service) UpdateProfile(userID string, p ProfilePatch) (User, error) {
 				return User{}, fmt.Errorf("%w: email taken", ErrConflict)
 			}
 		}
-		if u.EmailVerified() && !strings.EqualFold(u.Email, email) {
+		if u.EmailVerified() && !sameMailbox(u.Email, email) {
 			dropped, u.VerifiedEmail = u.Email, ""
 		}
 		u.Email = email

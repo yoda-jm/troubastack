@@ -90,8 +90,12 @@ func (s *Service) EmailLoginEnabled() bool { return s.email != nil }
 
 // EmailVerified reports whether u's current address is confirmed.
 func (u User) EmailVerified() bool {
-	return u.Email != "" && strings.EqualFold(u.Email, u.VerifiedEmail)
+	return u.Email != "" && sameMailbox(u.Email, u.VerifiedEmail)
 }
+
+// sameMailbox ignores case only. Not strings.EqualFold: that also equates lookalikes such as U+017F (long s)
+// and "s", which are different mailboxes.
+func sameMailbox(a, b string) bool { return strings.ToLower(a) == strings.ToLower(b) }
 
 // RequestEmailLogin emails a link and a code to a confirmed address. The answer is the same whether the
 // address is unknown, unconfirmed or rate-limited: a request id, and no hint.
@@ -108,6 +112,7 @@ func (s *Service) RequestEmailLogin(email, next string) (string, error) {
 	if err != nil || !u.EmailVerified() {
 		return id, nil
 	}
+	email = u.VerifiedEmail // never the typed one: the lookup matches more loosely than sameMailbox
 	token, code := newToken(), newEmailCode()
 	req := &emailRequest{purpose: purposeLogin, tokenHash: hashToken(token), userID: u.ID, email: email, next: safeNextPath(next)}
 	if !s.email.add(id, code, req, s.now()) {
@@ -193,7 +198,7 @@ func (s *Service) ConfirmEmail(userID, requestID, code string) (User, error) {
 	if err != nil {
 		return User{}, ErrNotFound
 	}
-	if !strings.EqualFold(u.Email, req.email) { // changed since the mail went out
+	if !sameMailbox(u.Email, req.email) { // changed since the mail went out
 		return User{}, fmt.Errorf("%w: this code is wrong or has expired", ErrForbidden)
 	}
 	u.VerifiedEmail = req.email
@@ -219,7 +224,7 @@ func (s *Service) finishEmailLogin(req emailRequest) (User, string, string, erro
 // may have dropped the confirmation, after the mail went out.
 func (s *Service) emailRequestUser(req emailRequest) (User, error) {
 	u, err := s.repo.GetUser(req.userID)
-	if err != nil || !u.EmailVerified() || !strings.EqualFold(u.Email, req.email) {
+	if err != nil || !u.EmailVerified() || !sameMailbox(u.Email, req.email) {
 		return User{}, ErrNotFound
 	}
 	return u, nil
