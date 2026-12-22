@@ -191,6 +191,15 @@ test.describe.serial("with the option on", () => {
     // Asking again within the minute sends nothing, so it must keep the request this email belongs to.
     await page.getByTestId("email-login-other").click();
     await page.getByTestId("email-login-send").click();
+    await expect(page.getByTestId("email-code")).toBeVisible();
+    // The same after the password form, and after a reload (a phone drops the page while the email is read).
+    for (const detour of [() => page.getByTestId("password-login").click(), () => page.reload()]) {
+      await detour();
+      await page.getByTestId("email-login").click();
+      await page.getByTestId("email-login-address").fill(`${codeUser}@example.org`);
+      await page.getByTestId("email-login-send").click();
+      await expect(page.getByTestId("email-code")).toBeVisible();
+    }
     await page.getByTestId("email-code").fill(mail.code);
     await page.getByTestId("email-code-submit").click();
     await expect(page).toHaveURL(/\/bands$/);

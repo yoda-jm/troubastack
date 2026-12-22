@@ -6,6 +6,28 @@ import { safeNext } from "../safeNext";
 import { EmailCode, RESEND_SECONDS } from "./EmailCode";
 import { ErrorBanner } from "./ErrorBanner";
 
+type Sent = { id: string; at: number; email: string };
+
+/** The last request of this tab. Asking again within the minute sends nothing, and the code of the first email only
+ *  works with its request, so it must survive a detour by the password form, and a phone dropping the page while the
+ *  person reads the email. */
+const SENT_KEY = "trouba_email_login";
+function saveSent(sent: Sent) {
+  try {
+    sessionStorage.setItem(SENT_KEY, JSON.stringify(sent));
+  } catch {
+    // Storage refused: only those two cases are lost.
+  }
+}
+function recentSent(email: string): Sent | null {
+  try {
+    const last = JSON.parse(sessionStorage.getItem(SENT_KEY) ?? "null") as Sent | null;
+    return last && last.email === email && Date.now() - last.at < RESEND_SECONDS * 1000 ? last : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * EmailLogin is the login page's second way in (T213): ask for the address, then for the code of the email. Its link
  * does the same on /login-email/. The server never says whether the address is known or confirmed, so this must not
@@ -15,14 +37,16 @@ export function EmailLogin({ next, onPassword }: { next: string; onPassword: () 
   const { refresh } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState<{ id: string; at: number; email: string } | null>(null);
+  const [sent, setSent] = useState<Sent | null>(null);
   const [typing, setTyping] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function send(to: string) {
     const r = await api.requestEmailLogin(to, next);
-    setSent({ id: r.requestId, at: Date.now(), email: to });
+    const now = { id: r.requestId, at: Date.now(), email: to };
+    saveSent(now);
+    setSent(now);
     setTyping(false);
   }
 
@@ -30,9 +54,9 @@ export function EmailLogin({ next, onPassword }: { next: string; onPassword: () 
     e.preventDefault();
     setError(null);
     const to = email.trim();
-    // Back and forth with the same address: a second request this soon sends nothing, and the code of the first
-    // email only works with the first request.
-    if (sent && sent.email === to && Date.now() - sent.at < RESEND_SECONDS * 1000) {
+    const recent = recentSent(to);
+    if (recent) {
+      setSent(recent);
       setTyping(false);
       return;
     }
