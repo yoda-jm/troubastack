@@ -35,6 +35,8 @@ type Service struct {
 	// bakes is the narrow read-only seam into the bake package used to label a rehearsal
 	// note "page changed" (T170 §3.4). Nil is legitimate — see WithBakeLookup.
 	bakes BakeLookup
+	// email is the email-login state (T213); nil = the feature is off.
+	email *emailAuth
 }
 
 // NewService wires a Service over a Repo with production defaults. The blob store
@@ -121,14 +123,23 @@ func (s *Service) Login(username, password string) (User, string, error) {
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
 		return User{}, "", ErrUnauthorized
 	}
+	token, err := s.openSession(u)
+	if err != nil {
+		return User{}, "", err
+	}
+	return u, token, nil
+}
+
+// openSession mints a session for u, whichever way they proved who they are.
+func (s *Service) openSession(u User) (string, error) {
 	token := newToken()
 	// Stored under the token's SHA-256 hash (the PasswordReset shape), never the raw
 	// token — so a leaked app.json is not a set of live credentials. The raw token
 	// goes back to the caller for the cookie and is never persisted.
 	if err := s.repo.CreateSession(Session{Token: hashToken(token), UserID: u.ID, CreatedAt: s.now().UTC()}); err != nil {
-		return User{}, "", err
+		return "", err
 	}
-	return u, token, nil
+	return token, nil
 }
 
 // Logout deletes a session token (idempotent — unknown tokens are not an error).
@@ -190,6 +201,7 @@ func (s *Service) UpdateProfile(userID string, p ProfilePatch) (User, error) {
 		}
 		u.DisplayName = dn
 	}
+	dropped := "" // a confirmed address this change takes away (T213)
 	if p.Email != nil {
 		email := strings.TrimSpace(strings.ToLower(*p.Email))
 		if email != "" {
@@ -199,6 +211,9 @@ func (s *Service) UpdateProfile(userID string, p ProfilePatch) (User, error) {
 			if existing, err := s.repo.GetUserByEmail(email); err == nil && existing.ID != u.ID {
 				return User{}, fmt.Errorf("%w: email taken", ErrConflict)
 			}
+		}
+		if u.EmailVerified() && !strings.EqualFold(u.Email, email) {
+			dropped, u.VerifiedEmail = u.Email, ""
 		}
 		u.Email = email
 	}
@@ -211,6 +226,7 @@ func (s *Service) UpdateProfile(userID string, p ProfilePatch) (User, error) {
 	if err := s.repo.UpdateUser(u); err != nil {
 		return User{}, err
 	}
+	s.emailAddressDropped(dropped, u.Username)
 	return u, nil
 }
 
@@ -328,6 +344,8 @@ func (s *Service) ConsumePasswordReset(token, newPassword string) error {
 		return err
 	}
 	u.PasswordHash = string(hash)
+	// A recovery must also evict an intruder who pointed the account at their own mailbox (T213).
+	u.VerifiedEmail = ""
 	if err := s.repo.UpdateUser(u); err != nil {
 		return err
 	}

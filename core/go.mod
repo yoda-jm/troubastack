@@ -20,6 +20,7 @@ require (
 	golang.org/x/crypto v0.55.0
 	google.golang.org/protobuf v1.34.2
 	gopkg.in/ini.v1 v1.67.3
+	rsc.io/qr v0.2.0
 )
 
 require (

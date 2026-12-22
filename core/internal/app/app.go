@@ -111,6 +111,9 @@ type User struct {
 	AvatarKind   AvatarKind `json:"avatarKind,omitempty"`
 	PasswordHash string     `json:"-"`
 	CreatedAt    time.Time  `json:"createdAt"`
+	// VerifiedEmail is the address its owner confirmed (T213). It counts only while it equals Email, so any
+	// change of address, by any path, needs a new confirmation. Never exported, never sent to clients.
+	VerifiedEmail string `json:"verifiedEmail,omitempty"`
 }
 
 // PublicUser is the client-safe projection of a User (no password hash, no email

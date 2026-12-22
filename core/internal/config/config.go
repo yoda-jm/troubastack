@@ -50,6 +50,17 @@ type Config struct {
 	Dev struct {
 		DieWithParent bool // TROUBA_DIE_WITH_PARENT
 	}
+	Auth struct {
+		EmailLogin bool // TROUBA_EMAIL_LOGIN (T213)
+	}
+	SMTP struct {
+		Host string // TROUBA_SMTP_HOST
+		Port int    // TROUBA_SMTP_PORT
+		From string // TROUBA_SMTP_FROM
+		User string // TROUBA_SMTP_USER
+		Pass string // TROUBA_SMTP_PASS — a secret: never log it
+		TLS  bool   // TROUBA_SMTP_TLS
+	}
 }
 
 // kind classifies a knob's value type for parsing + rendering.
@@ -171,6 +182,29 @@ var knobs = []knob{
 	{"dev", "die_with_parent", "TROUBA_DIE_WITH_PARENT", kindBool, "false", "dev: exit when the launching parent process dies (set by make dev/run/demo)",
 		func(c *Config) string { return boolStr(c.Dev.DieWithParent) },
 		func(c *Config, v string) { c.Dev.DieWithParent = parseBool(v) }},
+
+	{"auth", "email_login", "TROUBA_EMAIL_LOGIN", kindBool, "false", "let people log in with a link or code sent to their confirmed email address, beside the password (T213). Needs [smtp]; without a usable one the server warns at boot and does not offer it",
+		func(c *Config) string { return boolStr(c.Auth.EmailLogin) },
+		func(c *Config, v string) { c.Auth.EmailLogin = parseBool(v) }},
+
+	{"smtp", "host", "TROUBA_SMTP_HOST", kindString, "", "SMTP server that sends the emails; check the section with `troubacore test-email <address>`. Filling it turns nothing on by itself (see auth.email_login)",
+		func(c *Config) string { return c.SMTP.Host },
+		func(c *Config, v string) { c.SMTP.Host = v }},
+	{"smtp", "port", "TROUBA_SMTP_PORT", kindString, "587", "SMTP port",
+		func(c *Config) string { return strconv.Itoa(c.SMTP.Port) },
+		func(c *Config, v string) { n, _ := strconv.Atoi(strings.TrimSpace(v)); c.SMTP.Port = n }},
+	{"smtp", "from", "TROUBA_SMTP_FROM", kindString, "", "sender address, e.g. troubastack@example.org",
+		func(c *Config) string { return c.SMTP.From },
+		func(c *Config, v string) { c.SMTP.From = v }},
+	{"smtp", "user", "TROUBA_SMTP_USER", kindString, "", "SMTP user name; empty = no authentication",
+		func(c *Config) string { return c.SMTP.User },
+		func(c *Config, v string) { c.SMTP.User = v }},
+	{"smtp", "pass", "TROUBA_SMTP_PASS", kindString, "", "SMTP password — a secret, see header",
+		func(c *Config) string { return c.SMTP.Pass },
+		func(c *Config, v string) { c.SMTP.Pass = v }},
+	{"smtp", "tls", "TROUBA_SMTP_TLS", kindBool, "true", "encrypt: TLS from the start on port 465, STARTTLS required on any other port. false = clear text, for a relay on this machine or private network only",
+		func(c *Config) string { return boolStr(c.SMTP.TLS) },
+		func(c *Config, v string) { c.SMTP.TLS = parseBool(v) }},
 }
 
 // Default returns the built-in defaults — the bottom precedence layer, and the
@@ -253,8 +287,6 @@ func PrintDefault() string {
 			fmt.Fprintf(&b, ";%s = %s\n", k.key, k.def)
 		}
 	}
-
-	b.WriteString(smtpSection)
 	return b.String()
 }
 
@@ -271,24 +303,10 @@ const exampleHeader = `; troubacore.ini — example configuration (GENERATED, do
 ;
 ; Every knob below is shown commented-out at its default — uncomment to change.
 ;
-; SECRETS: database_url (and any future smtp.pass) may carry credentials. Prefer
+; SECRETS: database_url and smtp.pass may carry credentials. Prefer
 ; injecting those via the environment (env still wins over this file), and if you
 ; do put them here, chmod 600 the file.
 
-`
-
-// smtpSection is a fully-commented, reserved forward hook — no code reads it yet.
-const smtpSection = `
-[smtp]
-; NOT READ BY ANY CODE YET — reserved forward hook for a future self-service
-; "forgot password" flow (T21 is deliberately email-free: admins/operators mint
-; one-time reset links out-of-band). Shape only.
-;host = smtp.example.org
-;port = 587
-;from = troubacore@example.org
-;user =
-;pass =
-;tls = true
 `
 
 // boolStr / parseBool bridge the ini/string world and Go bools. parseBool accepts

@@ -70,6 +70,6 @@ built-in defaults  <  INI file  <  TROUBA_* env vars  <  CLI flags
 - **See every knob:** `troubacore --print-default-config` prints the fully-commented
   example — the committed [`troubacore.example.ini`](troubacore.example.ini) is that
   output verbatim (a test keeps them in sync). Sections: `[server] [storage] [mdns]
-  [bake] [dev]`, plus a reserved, not-yet-read `[smtp]` hook.
-- **Secrets:** `database_url` may carry credentials; prefer injecting it via the
+  [bake] [dev] [auth] [smtp]`.
+- **Secrets:** `database_url` and `smtp.pass` may carry credentials; prefer injecting it via the
   environment (env wins over the file), and `chmod 600` the file if it holds secrets.

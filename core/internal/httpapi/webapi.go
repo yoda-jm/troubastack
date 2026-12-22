@@ -52,11 +52,19 @@ func (a *WebAPI) Mount(mux *http.ServeMux) {
 	// credential). Issuing a reset is admin-only (below).
 	mux.HandleFunc("GET /api/password-reset/{token}", a.previewPasswordReset)
 	mux.HandleFunc("POST /api/password-reset/{token}", a.submitPasswordReset)
+	// Email login (T213, emaillogin.go). Off: methods says so, the others answer 404.
+	mux.HandleFunc("GET /api/auth/methods", a.authMethods)
+	mux.HandleFunc("POST /api/auth/email/request", a.requestEmailLogin)
+	mux.HandleFunc("POST /api/auth/email/verify", a.verifyEmailLogin)
+	mux.HandleFunc("GET /api/auth/email/link/{token}", a.previewEmailLink)
+	mux.HandleFunc("POST /api/auth/email/link/{token}", a.useEmailLink)
 
 	// Authenticated.
 	mux.HandleFunc("GET /api/me", a.auth(a.me))
 	mux.HandleFunc("PATCH /api/me", a.auth(a.updateMe))
 	mux.HandleFunc("POST /api/me/password", a.auth(a.changePassword))
+	mux.HandleFunc("POST /api/me/email/confirm-request", a.auth(a.requestEmailConfirm))
+	mux.HandleFunc("POST /api/me/email/confirm", a.auth(a.confirmEmail))
 	mux.HandleFunc("GET /api/bands", a.auth(a.listBands))
 	mux.HandleFunc("POST /api/bands", a.auth(a.createBand))
 	mux.HandleFunc("GET /api/bands/{bandId}", a.auth(a.getBand))
@@ -210,6 +218,12 @@ func (a *WebAPI) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	a.setSession(w, token)
+	writeJSON(w, http.StatusOK, map[string]any{"user": u.Public()})
+}
+
+// setSession hands the browser its session — the same cookie whichever way the person logged in.
+func (a *WebAPI) setSession(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
@@ -219,7 +233,6 @@ func (a *WebAPI) login(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 		Expires:  time.Now().Add(30 * 24 * time.Hour),
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"user": u.Public()})
 }
 
 func (a *WebAPI) logout(w http.ResponseWriter, r *http.Request) {
@@ -239,7 +252,7 @@ func (a *WebAPI) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *WebAPI) me(w http.ResponseWriter, _ *http.Request, u app.User) {
-	writeJSON(w, http.StatusOK, map[string]any{"user": u.Public()})
+	writeJSON(w, http.StatusOK, a.meBody(u))
 }
 
 func (a *WebAPI) updateMe(w http.ResponseWriter, r *http.Request, u app.User) {
@@ -261,7 +274,7 @@ func (a *WebAPI) updateMe(w http.ResponseWriter, r *http.Request, u app.User) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": updated.Public()})
+	writeJSON(w, http.StatusOK, a.meBody(updated))
 }
 
 func (a *WebAPI) changePassword(w http.ResponseWriter, r *http.Request, u app.User) {
@@ -1376,6 +1389,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		code = http.StatusUnsupportedMediaType
 	case errors.Is(err, app.ErrTooLarge):
 		code = http.StatusRequestEntityTooLarge
+	case errors.Is(err, app.ErrRateLimited):
+		code = http.StatusTooManyRequests
 	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }

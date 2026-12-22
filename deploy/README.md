@@ -42,6 +42,27 @@ docker compose exec troubacore troubacore reset-password <username>   # prints â
 It prints the full link (the compose file passes your `DOMAIN` as `TROUBA_PUBLIC_URL`); hand it over. (Any other member's password is reset
 from Studio by a band admin â€” this command is only for when no admin can sign in.)
 
+## Log in by email (optional)
+
+Off by default. When it is on, a person whose address is confirmed can log in with a link, a QR code or an
+8-digit code sent to that address. The password keeps working beside it.
+
+1. Fill the `TROUBA_SMTP_*` lines in `deploy/.env` with your email provider's values. Port `465` uses TLS from
+   the start; any other port requires STARTTLS.
+2. Set `TROUBA_EMAIL_LOGIN=true`, then `docker compose up -d`.
+3. Check the sending. The command prints the SMTP server's exact answer:
+
+   ```sh
+   docker compose exec troubacore troubacore test-email you@example.org
+   ```
+
+- **Each person confirms their address once**, while logged in, before it can open their account. A password
+  reset drops the confirmation.
+- **A wrong or missing setting never stops the server:** it logs a `WARNING` at boot and does not offer email login.
+- **Without `TROUBA_PUBLIC_URL`** (compose sets it from `DOMAIN`), emails carry the code only: no link, no QR.
+- **Limits:** one email a minute, 5 an hour and 10 a day per account; 60 an hour for the server. Links and codes
+  last 15 minutes, work once, and do not survive a restart.
+
 ## Config (env, set in the compose file)
 
 | Var | Set to | Why |

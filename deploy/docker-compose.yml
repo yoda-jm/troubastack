@@ -19,6 +19,15 @@ services:
       TROUBA_NO_MDNS: "1"
       # The site's address, so operator commands (reset-password) print a full link.
       TROUBA_PUBLIC_URL: https://${DOMAIN:?set DOMAIN in deploy/.env}
+      # Email login (optional, off unless set in deploy/.env — see README "Log in by email").
+      # An empty value counts as unset, so the server keeps its defaults.
+      TROUBA_EMAIL_LOGIN: ${TROUBA_EMAIL_LOGIN:-}
+      TROUBA_SMTP_HOST: ${TROUBA_SMTP_HOST:-}
+      TROUBA_SMTP_PORT: ${TROUBA_SMTP_PORT:-}
+      TROUBA_SMTP_FROM: ${TROUBA_SMTP_FROM:-}
+      TROUBA_SMTP_USER: ${TROUBA_SMTP_USER:-}
+      TROUBA_SMTP_PASS: ${TROUBA_SMTP_PASS:-}
+      TROUBA_SMTP_TLS: ${TROUBA_SMTP_TLS:-}
     volumes:
       - troubadata:/data
     healthcheck:

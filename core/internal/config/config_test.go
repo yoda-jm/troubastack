@@ -45,6 +45,13 @@ func TestDefault(t *testing.T) {
 		"TROUBA_BAKE_KEEP_REVS":  "0",
 		"TROUBA_RENDER_CACHE":    "",
 		"TROUBA_DIE_WITH_PARENT": "false",
+		"TROUBA_EMAIL_LOGIN":     "false",
+		"TROUBA_SMTP_HOST":       "",
+		"TROUBA_SMTP_PORT":       "587",
+		"TROUBA_SMTP_FROM":       "",
+		"TROUBA_SMTP_USER":       "",
+		"TROUBA_SMTP_PASS":       "",
+		"TROUBA_SMTP_TLS":        "true",
 	}
 	// Two-value lookup, not want[k.env]: a knob MISSING from want yields "" from a single-value read, so
 	// any empty-default knob would pass without being listed at all (T121 — TROUBA_APPS_DIR and

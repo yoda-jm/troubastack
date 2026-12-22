@@ -37,6 +37,9 @@ resolved by a small `internal/config` package with a strict precedence:
   the committed file to the generator, so the docs cannot rot.
 - `[smtp]` is present but **fully commented and read by no code** — a documented
   forward hook for a future self-service "forgot password" flow, shape only.
+  **Amended 2026-12-22 (T213, decided by VLL):** `[smtp]` is now read, with the reserved key names, for the
+  optional email login (`auth.email_login`, off by default). Email stays optional: T21's password reset is
+  still handed over out-of-band, and a server without `[smtp]` loses nothing.
 
 ## Why / rejected alternatives
 - **TOML** — rejected: the knob surface is flat `key = value`; TOML's richer typing

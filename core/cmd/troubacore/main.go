@@ -57,6 +57,9 @@ func main() {
 		case "repair-blobs":
 			runRepairBlobs(os.Args[2:])
 			return
+		case "test-email":
+			runTestEmail(os.Args[2:])
+			return
 		}
 		// Anything else falls through to flag parsing below (flags start with '-');
 		// an unknown non-flag arg is rejected there.
@@ -112,6 +115,7 @@ func main() {
 		log.Fatalf("troubacore: open blob store: %v", err)
 	}
 	svc.WithBlobStore(blobs)
+	wireEmailLogin(cfg, svc) // T213: off unless auth.email_login
 
 	// Bake orchestration (I11): resolves a setlist and shells out to poppler
 	// (pdftoppm) + the web/bake worker (Node) to flatten a .tstage under the data
@@ -178,7 +182,8 @@ func loadConfig() config.Config {
 			"TroubaCore %s — the TroubaStack server\nhttps://yoda-jm.github.io/troubastack/\n\n"+
 				"Usage: troubacore [flags]\n"+
 				"  Server config is via troubacore.ini and TROUBA_* env (run --print-default-config to see\n"+
-				"  every knob). Operator subcommands: reset-password, gc, purge-render-cache, repair-blobs.\n\n"+
+				"  every knob). Operator subcommands: reset-password, gc, purge-render-cache, repair-blobs,\n"+
+				"  test-email.\n\n"+
 				"Flags:\n",
 			buildinfo.Version())
 		fs.PrintDefaults()
