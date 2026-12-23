@@ -255,3 +255,40 @@ func TestProblem(t *testing.T) {
 		}
 	}
 }
+
+// A server without a name must not put its IP address in what the person reads, except in the link itself.
+func TestServerKnownByItsAddressIsNotNamedAfterIt(t *testing.T) {
+	for _, base := range []string{"http://192.0.2.8:8080", "http://[2001:db8::1]:8080"} {
+		s := &smtpServer{offerTLS: true}
+		pool := startSMTP(t, s)
+		if err := s.mailer(t, pool, true, base).SendLogin("ann@example.org", "ann", "12345678", "/login-email/tok"); err != nil {
+			t.Fatal(err)
+		}
+		h, p := parts(t, <-s.msg)
+		if got := h.Get("Subject"); got != "Your login code for TroubaStack" {
+			t.Errorf("%s: subject = %q", base, got)
+		}
+		text := strings.ReplaceAll(p["text/plain"], base+"/login-email/tok", "LINK")
+		if !strings.Contains(text, "LINK") || strings.Contains(text, "192.0.2.8") || strings.Contains(text, "2001:db8") {
+			t.Errorf("%s: the address must appear in the link only:\n%s", base, text)
+		}
+	}
+}
+
+func TestSenderIsNamed(t *testing.T) {
+	for from, want := range map[string]string{
+		"band@example.org":            `"TroubaStack" <band@example.org>`,
+		"The Band <band@example.org>": `"The Band" <band@example.org>`,
+	} {
+		s := &smtpServer{offerTLS: true}
+		pool := startSMTP(t, s)
+		m := s.mailer(t, pool, true, "")
+		m.cfg.From = from
+		if err := m.SendTest("ann@example.org"); err != nil {
+			t.Fatal(err)
+		}
+		if h, _ := parts(t, <-s.msg); h.Get("From") != want {
+			t.Errorf("From = %q, want %q", h.Get("From"), want)
+		}
+	}
+}

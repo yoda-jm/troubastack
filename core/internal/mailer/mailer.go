@@ -72,7 +72,9 @@ func New(cfg Config) (*Mailer, error) {
 	}
 	m := &Mailer{cfg: cfg, base: strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/"), site: "TroubaStack",
 		tls: &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}}
-	if u, err := url.Parse(m.base); err == nil && u.Host != "" {
+	// A server known only by its IP address is not named after it: a bare address in the subject and the text is
+	// what phishing looks like, to spam filters and to people. The link still carries it.
+	if u, err := url.Parse(m.base); err == nil && u.Host != "" && net.ParseIP(u.Hostname()) == nil {
 		m.site = u.Host
 	}
 	return m, nil
@@ -243,6 +245,9 @@ func (m *Mailer) send(to, subject string, c content, png []byte) error {
 	from, err := mail.ParseAddress(m.cfg.From)
 	if err != nil {
 		return fmt.Errorf("mailer: smtp.from: %w", err)
+	}
+	if from.Name == "" {
+		from.Name = "TroubaStack"
 	}
 	rcpt, err := mail.ParseAddress(to)
 	if err != nil {
