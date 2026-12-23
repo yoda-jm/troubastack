@@ -203,6 +203,7 @@ test.describe.serial("with the option on", () => {
     await page.getByTestId("email-code").fill(mail.code);
     await page.getByTestId("email-code-submit").click();
     await expect(page).toHaveURL(/\/bands$/);
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.includes("email")))).toEqual([]);
   });
 });
 

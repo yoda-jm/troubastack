@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.troubastack.shared.distribution.ServerDiscovery
+import com.troubastack.shared.join.normalizeOrigin
 import com.troubastack.shared.seams.Storage
 import com.troubastack.shared.ui.GlyphText
 import kotlinx.coroutines.flow.flowOf
@@ -99,6 +101,12 @@ private fun ConnectContent(
     val uriHandler = LocalUriHandler.current
     // A68: two mutually-exclusive journeys as tabs — 0 = Sign in (DEFAULT), 1 = Invite.
     var tab by remember { mutableStateOf(0) }
+    // T213: the server to ask about email login. Only one the person has settled on: the saved one, a tapped one, or a
+    // typed one once they leave the field. Never the platform's starting address, never a half-typed host.
+    var settledUrl by remember { mutableStateOf(storage.getSecret(CORE_URL_KEY)?.takeIf { it.isNotBlank() }) }
+    var urlTyped by remember { mutableStateOf(false) }
+    val emailOffered = emailLoginOffered(settledUrl?.takeIf { it == serverUrl && normalizeOrigin(it) != null }, transport)
+    var byEmail by remember { mutableStateOf(false) }
 
     Column(
         Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -161,7 +169,7 @@ private fun ConnectContent(
                 Text("Servers on this network", style = MaterialTheme.typography.labelLarge)
                 discovered.forEach { server ->
                     Surface(
-                        onClick = { serverUrl = server.url },
+                        onClick = { serverUrl = server.url; settledUrl = server.url },
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth(),
                         tonalElevation = 2.dp,
@@ -196,7 +204,14 @@ private fun ConnectContent(
                 }
                 Unit
             }
-            OutlinedTextField(serverUrl, { serverUrl = it }, label = { Text("Server URL") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().submitOnEnter(canConnect, connect))
+            OutlinedTextField(
+                serverUrl, { serverUrl = it; urlTyped = true }, label = { Text("Server URL") }, singleLine = true, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && urlTyped) settledUrl = serverUrl }.submitOnEnter(canConnect, connect),
+            )
+            if (byEmail && emailOffered) {
+                EmailSignIn(serverUrl, transport, onScan = onScan, onPassword = { byEmail = false }, onSignedIn = onDone)
+                return@Column
+            }
             OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().submitOnEnter(canConnect, connect))
             OutlinedTextField(
                 password, { password = it }, label = { Text("Password") },
@@ -207,6 +222,9 @@ private fun ConnectContent(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onDone, enabled = !busy) { Text("Cancel") }
                 Button(enabled = canConnect, onClick = connect) { Text(if (busy) "Connecting…" else "Connect") }
+            }
+            if (emailOffered) {
+                TextButton(enabled = !busy, onClick = { byEmail = true; error = null }) { Text("Email me a login link") }
             }
             // A68: the app can create neither an account nor a band (an in-app bare account would land on a
             // Home with no band, no way forward). Registration lives in Studio, and every invite-made account

@@ -33,11 +33,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.troubastack.shared.join.AcceptOutcome
+import com.troubastack.shared.join.EmailLinkPreview
+import com.troubastack.shared.join.EmailLoginOutcome
 import com.troubastack.shared.join.JoinAction
 import com.troubastack.shared.join.PendingToken
 import com.troubastack.shared.join.PreviewResult
 import com.troubastack.shared.join.RegisterOutcome
 import com.troubastack.shared.join.ServerIdentity
+import com.troubastack.shared.join.TroubaLink
+import com.troubastack.shared.join.inviteInNext
 import com.troubastack.shared.join.joinDecision
 import com.troubastack.shared.join.parseTroubaLink
 import com.troubastack.shared.join.reasonSentence
@@ -54,6 +58,9 @@ import kotlinx.coroutines.launch
  * via T123's unauthenticated `/api/version` and refuse the password unless it identifies as TroubaStack)
  * → **SignIn** (the two invite routes are auth-gated) → **preview** (band + role) → **accept**. A `Blocked`
  * link (reset link / unsupported / hostile) explains and offers nothing.
+ *
+ * T213 — the link of a login email comes the same way (scan, deep link, paste) and through the same server check. It
+ * names its account, signs in on the press, then goes on with the invite the login was asked from, if there was one.
  *
  * Token hygiene: the token is a bearer credential held ONLY in [PendingToken] (in memory) and cleared on
  * every exit via [DisposableEffect] `onDispose` — success, failure, cancel, or navigating away. It is
@@ -73,6 +80,7 @@ fun JoinDialog(
     DisposableEffect(Unit) { onDispose { token.clear() } }
 
     var step by remember { mutableStateOf<JoinStep>(JoinStep.Starting) }
+    val isLogin = remember(rawLink) { parseTroubaLink(rawLink) is TroubaLink.EmailLogin } && step !is JoinStep.Review && step !is JoinStep.Done
 
     // Preview against whatever server baseUrl now points at (a Redeem is already there; a SignIn/Confirm
     // has arranged it). NeedsSignIn routes back to the sign-in step (a session lapsed mid-flow).
@@ -87,6 +95,38 @@ fun JoinDialog(
                 PreviewResult.NotFound -> JoinStep.Failed("This invite link wasn't found.")
                 is PreviewResult.Failed -> JoinStep.Failed(
                     if (r.status == 0) "Couldn't reach the server." else "Couldn't load the invite (${r.status}).",
+                )
+            }
+        }
+    }
+
+    fun previewEmailLink(origin: String) {
+        val t = token.value ?: return
+        step = JoinStep.Busy("Checking the link…")
+        scope.launch {
+            step = when (val r = transport.previewEmailLink(origin, t)) {
+                is EmailLinkPreview.Ready -> JoinStep.EmailReview(origin, r.username)
+                EmailLinkPreview.Gone -> JoinStep.Blocked(LOGIN_LINK_GONE)
+                is EmailLinkPreview.Failed -> JoinStep.Failed(
+                    if (r.status == 0) "Couldn't reach the server." else "Couldn't check the link (${r.status}).",
+                )
+            }
+        }
+    }
+
+    fun signInWithEmailLink(origin: String) {
+        val t = token.value ?: return
+        step = JoinStep.Busy("Signing in…")
+        scope.launch {
+            when (val r = transport.loginWithEmailLink(origin, t)) {
+                is EmailLoginOutcome.SignedIn -> {
+                    token.clear()
+                    val invite = inviteInNext(origin, r.next)
+                    if (invite != null) { token.arm(invite); kickPreview() } else step = JoinStep.SignedIn(r.username)
+                }
+                EmailLoginOutcome.Refused -> { token.clear(); step = JoinStep.Blocked(LOGIN_LINK_GONE) }
+                is EmailLoginOutcome.Failed -> step = JoinStep.Failed(
+                    if (r.status == 0) "Couldn't reach the server." else "Couldn't sign in (${r.status}).",
                 )
             }
         }
@@ -111,11 +151,12 @@ fun JoinDialog(
     // T123: verify the target host BEFORE any password field, then switch + sign in. A host that doesn't
     // identify as TroubaStack is refused here (no password ever shown) — the real protection behind the
     // scanner (A53). Runs on Continue from the ConfirmServer step.
-    fun verifyThenSignIn(target: String) {
+    fun verifyThenSignIn(target: String, emailLogin: Boolean) {
         step = JoinStep.Busy("Verifying $target…")
         scope.launch {
             step = when (val id = transport.probeServerIdentity(target)) {
-                ServerIdentity.TroubaStack -> {
+                // T213: the app moves to that server only once signed in there.
+                ServerIdentity.TroubaStack -> if (emailLogin) { previewEmailLink(target); return@launch } else {
                     transport.switchServer(target)   // point at the target, drop the old session
                     JoinStep.SignIn(target)          // switching means no session here yet
                 }
@@ -123,7 +164,7 @@ fun JoinDialog(
                     "$target needs a newer TroubaStage (it speaks API v${id.serverApi}, this app knows v${id.clientMax}). Update the app to join.",
                 )
                 ServerIdentity.Foreign -> JoinStep.Blocked(
-                    "$target isn't a TroubaStack server. TroubaStage won't send your password there.",
+                    "$target isn't a TroubaStack server. TroubaStage won't ${if (emailLogin) "sign in" else "send your password"} there.",
                 )
                 ServerIdentity.Unreachable -> JoinStep.Failed(
                     "Couldn't reach $target to verify it. Check the link and your connection.",
@@ -140,7 +181,8 @@ fun JoinDialog(
         val sessionOrigin = storage.getSecret(SESSION_ORIGIN_KEY)?.takeIf { it.isNotBlank() }
         when (val action = joinDecision(parseTroubaLink(rawLink), sessionOrigin, transport.isConnected)) {
             is JoinAction.Blocked -> step = JoinStep.Blocked(action.reason)
-            is JoinAction.ConfirmServer -> { token.arm(action.token); step = JoinStep.Confirm(action.target, action.current) }
+            is JoinAction.ConfirmServer -> { token.arm(action.token); step = JoinStep.Confirm(action.target, action.current, action.emailLogin) }
+            is JoinAction.EmailSignIn -> { token.arm(action.token); previewEmailLink(action.origin) }
             is JoinAction.SignIn -> { token.arm(action.token); step = JoinStep.SignIn(action.origin) }
             is JoinAction.Redeem -> { token.arm(action.token); kickPreview() }
         }
@@ -161,7 +203,7 @@ fun JoinDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Join a band", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(if (isLogin) "Sign in" else "Join a band", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                     // VLL: "Close" — the name sits on the button, and the ✕ is drawn so it is not read after it (Android)
                     TextButton(onClick = { token.clear(); onClose() }, modifier = Modifier.semantics { contentDescription = "Close" }) {
                         GlyphText("✕", labelled = true)
@@ -179,22 +221,22 @@ fun JoinDialog(
 
                     is JoinStep.Confirm -> {
                         Text(
-                            if (s.current == null) "This invite points at a server you haven't used before."
-                            else "This invite is for a different server.",
+                            (if (s.emailLogin) "This login link" else "This invite") +
+                                if (s.current == null) " points at a server you haven't used before." else " is for a different server.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        HostLine("Invite server", s.target)
+                        HostLine(if (s.emailLogin) "Login server" else "Invite server", s.target)
                         s.current?.let { HostLine("You're on", it) }
                         // T123: Continue PROBES the target first (verifyThenSignIn) — a password field only
                         // appears if it identifies as a TroubaStack server. So no scary "we can't verify"
                         // warning here; the verification is real, not a disclaimer.
                         Text(
-                            "TroubaStage will check this is a TroubaStack server before asking for your password.",
+                            "TroubaStage will check this is a TroubaStack server before " + if (s.emailLogin) "signing you in." else "asking for your password.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { token.clear(); onClose() }) { Text("Cancel") }
-                            Button(onClick = { verifyThenSignIn(s.target) }) { Text("Continue") }
+                            Button(onClick = { verifyThenSignIn(s.target, s.emailLogin) }) { Text("Continue") }
                         }
                     }
 
@@ -202,6 +244,7 @@ fun JoinDialog(
                         origin = s.origin,
                         storage = storage,
                         transport = transport,
+                        next = token.value?.let { "/join/$it" }.orEmpty(),
                         onCancel = { token.clear(); onClose() },
                         onSignedIn = { kickPreview() },
                     )
@@ -213,6 +256,24 @@ fun JoinDialog(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { token.clear(); onClose() }) { Text("Cancel") }
                             Button(onClick = { accept() }) { Text("Join") }
+                        }
+                    }
+
+                    is JoinStep.EmailReview -> {
+                        Text("Sign in to ${s.origin} as @${s.username}?", style = MaterialTheme.typography.bodyMedium)
+                        if (transport.isConnected) {
+                            Text("This replaces the account signed in on this device.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { token.clear(); onClose() }) { Text("Cancel") }
+                            Button(onClick = { signInWithEmailLink(s.origin) }) { Text("Sign in as @${s.username}") }
+                        }
+                    }
+
+                    is JoinStep.SignedIn -> {
+                        Text("You're signed in as @${s.username}.", style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Button(onClick = onJoined) { Text("Done") }
                         }
                     }
 
@@ -255,6 +316,8 @@ private fun HostLine(label: String, host: String) {
  *  not a fix for C6. */
 private const val MIN_PASSWORD = 8
 
+private const val LOGIN_LINK_GONE = "This login link has expired or was already used. Ask for a new email."
+
 /** The sign-in sub-step: the two invite routes are auth-gated, so joining a server means signing into it
  *  first (the token is held by the parent across this round-trip). A57: an invited NEWCOMER can create an
  *  account here — "New here? Create an account" → register → auto-sign-in → continue the same join. Register
@@ -264,10 +327,13 @@ private fun SignInStep(
     origin: String,
     storage: Storage,
     transport: HttpTransport,
+    next: String,
     onCancel: () -> Unit,
     onSignedIn: () -> Unit,
 ) {
     var registering by remember { mutableStateOf(false) }
+    val emailOffered = emailLoginOffered(origin, transport)
+    var byEmail by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf(storage.getSecret(LAST_USERNAME_KEY) ?: "") }
     var displayName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -321,6 +387,9 @@ private fun SignInStep(
             TextButton(onClick = { registering = false; error = null }, enabled = !busy) { Text("Have an account? Sign in") }
             Button(enabled = canCreate, onClick = create) { Text(if (busy) "Creating…" else "Create account") }
         }
+    } else if (byEmail) {
+        Text("Sign in to $origin to join.", style = MaterialTheme.typography.bodyMedium)
+        EmailSignIn(origin, transport, next = next, onPassword = { byEmail = false }, onSignedIn = onSignedIn)
     } else {
         Text("Sign in to $origin to join.", style = MaterialTheme.typography.bodyMedium)
         val canSignIn = !busy && username.isNotBlank() && password.isNotBlank()
@@ -336,6 +405,7 @@ private fun SignInStep(
             TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
             Button(enabled = canSignIn, onClick = signIn) { Text(if (busy) "Signing in…" else "Sign in") }
         }
+        if (emailOffered) TextButton(onClick = { byEmail = true; error = null }, enabled = !busy) { Text("Email me a login link") }
         // A57: the newcomer branch — an invite's whole point is bringing in someone with no account yet.
         TextButton(onClick = { registering = true; error = null; password = "" }, enabled = !busy) {
             Text("New here? Create an account")
@@ -348,7 +418,9 @@ private fun SignInStep(
 private sealed interface JoinStep {
     data object Starting : JoinStep
     data class Busy(val message: String) : JoinStep
-    data class Confirm(val target: String, val current: String?) : JoinStep
+    data class Confirm(val target: String, val current: String?, val emailLogin: Boolean) : JoinStep
+    data class EmailReview(val origin: String, val username: String) : JoinStep
+    data class SignedIn(val username: String) : JoinStep
     data class SignIn(val origin: String) : JoinStep
     data class Review(val band: String, val role: String) : JoinStep
     data class Done(val band: String) : JoinStep

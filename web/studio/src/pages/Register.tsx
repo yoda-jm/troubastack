@@ -6,6 +6,7 @@ import { AboutLink } from "../components/AboutLink";
 import { AuthWordmark } from "../components/AuthWordmark";
 import { ConfirmEmailCode } from "../components/ConfirmEmailCode";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { OpenInApp } from "../components/OpenInApp";
 import { safeNext } from "../safeNext";
 
 export function Register() {
@@ -110,6 +111,7 @@ export function Register() {
           {busy ? "Creating…" : "Create account"}
         </button>
       </form>
+      <OpenInApp path={next} />
       <p>
         Already have an account?{" "}
         <Link to={nextRaw ? `/login?next=${encodeURIComponent(nextRaw)}` : "/login"}>Log in</Link>

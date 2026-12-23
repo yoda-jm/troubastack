@@ -5,6 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ApiError, api, type User } from "./api";
+import { forgetSent } from "./emailSent";
 
 type AuthState = {
   user: User | null;
@@ -41,6 +42,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     })();
   }, [refresh]);
+
+  useEffect(() => {
+    if (user) forgetSent();
+  }, [user]);
 
   const login = useCallback(async (username: string, password: string) => {
     const u = await api.login({ username, password });

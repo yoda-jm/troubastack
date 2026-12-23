@@ -67,8 +67,14 @@ Also decided:
   the same server check as `/join/`. Windows: the code.
 - "Open in TroubaStage" on `/login-email/`, on `/join/`, and on the login and register pages reached from an
   invitation. Android only, never inside the app's own Studio, independent of the email option.
-- **Check first on a tablet:** Android 12+ opens links of an unapproved domain in the browser, so `/join/` links
-  probably no longer reach the app (deduced from Android's documentation).
+- **Checked first, on an Android 13 emulator:** Android 12+ opens links of an unapproved domain in the browser, so a
+  plain tap on a `/join/` link no longer reaches the app. Hence the button: an `intent://` address that names the app
+  and keeps the http(s) scheme. App versions already installed therefore open `/join/` from it too.
+- Without the app, or with one too old for the link, the browser comes back to the same page with `?noapp=1`. The page
+  says so and links to the download.
+- The app moves to the link's server only once signed in there. Looking at a link, or giving up, signs nobody out.
+- A login asked from an invitation goes on with that invitation.
+- "Sign in" asks a server about email login only once the person has settled on it: saved, tapped, or typed and left.
 
 ## Done when
 

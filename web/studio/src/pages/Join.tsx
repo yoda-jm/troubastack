@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, type InviteLinkPreview } from "../api";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { OpenInApp } from "../components/OpenInApp";
 
 const REASON_TEXT: Record<string, string> = {
   expired: "This invite link has expired.",
@@ -87,6 +88,7 @@ export function Join() {
           </p>
         )}
         <ErrorBanner message={error} />
+        {preview.valid && <OpenInApp path={`/join/${token}`} />}
       </section>
     </div>
   );

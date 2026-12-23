@@ -58,9 +58,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- A52: an invite link (http/https, path /join/…) offers TroubaStage. No autoVerify — these
-                 are plain-http LAN servers with no hosted assetlinks.json, so Android shows a chooser
-                 (Chrome / TroubaStage) rather than opening silently, which is correct for a URL from
-                 outside. host="*" is deliberate (we can't enumerate our own hosts); it is safe only
+                 are plain-http LAN servers with no hosted assetlinks.json, so Android 11 and older show a
+                 chooser (Chrome / TroubaStage); newer ones open the browser, see T213 below. host="*" is
+                 deliberate (we can't enumerate our own hosts); it is safe only
                  because A51's ConfirmServer gate is load-bearing and tested. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -68,6 +68,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="http" android:host="*" android:pathPrefix="/join/" />
                 <data android:scheme="https" android:host="*" android:pathPrefix="/join/" />
+                <!-- T213: the link of a login email. Since Android 12 a plain tap on any of these goes to the browser
+                     (no band server is an approved domain); Studio's "Open in TroubaStage" names the app instead. -->
+                <data android:scheme="http" android:host="*" android:pathPrefix="/login-email/" />
+                <data android:scheme="https" android:host="*" android:pathPrefix="/login-email/" />
             </intent-filter>
         </activity>
         <!-- A88: PackageInstaller's status callback (pending user confirmation → Android's own install prompt). -->

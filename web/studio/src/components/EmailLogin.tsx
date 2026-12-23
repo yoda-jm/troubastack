@@ -3,30 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { useAuth } from "../auth";
 import { safeNext } from "../safeNext";
-import { EmailCode, RESEND_SECONDS } from "./EmailCode";
+import { type EmailSent, recentSent, saveSent } from "../emailSent";
+import { EmailCode } from "./EmailCode";
 import { ErrorBanner } from "./ErrorBanner";
-
-type Sent = { id: string; at: number; email: string };
-
-/** The last request of this tab. Asking again within the minute sends nothing, and the code of the first email only
- *  works with its request, so it must survive a detour by the password form, and a phone dropping the page while the
- *  person reads the email. */
-const SENT_KEY = "trouba_email_login";
-function saveSent(sent: Sent) {
-  try {
-    sessionStorage.setItem(SENT_KEY, JSON.stringify(sent));
-  } catch {
-    // Storage refused: only those two cases are lost.
-  }
-}
-function recentSent(email: string): Sent | null {
-  try {
-    const last = JSON.parse(sessionStorage.getItem(SENT_KEY) ?? "null") as Sent | null;
-    return last && last.email === email && Date.now() - last.at < RESEND_SECONDS * 1000 ? last : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * EmailLogin is the login page's second way in (T213): ask for the address, then for the code of the email. Its link
@@ -37,7 +16,7 @@ export function EmailLogin({ next, onPassword }: { next: string; onPassword: () 
   const { refresh } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState<Sent | null>(null);
+  const [sent, setSent] = useState<EmailSent | null>(null);
   const [typing, setTyping] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

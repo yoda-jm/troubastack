@@ -7,10 +7,16 @@ import com.troubastack.shared.distribution.ManifestTransport
 import com.troubastack.shared.distribution.originOf
 import com.troubastack.shared.home.bandLabel
 import com.troubastack.shared.join.AcceptOutcome
+import com.troubastack.shared.join.EmailLinkPreview
+import com.troubastack.shared.join.EmailLoginOutcome
+import com.troubastack.shared.join.EmailRequest
+import com.troubastack.shared.join.EmailRequestMemory
 import com.troubastack.shared.join.PreviewResult
 import com.troubastack.shared.join.RegisterOutcome
 import com.troubastack.shared.join.ServerIdentity
 import com.troubastack.shared.join.acceptOutcome
+import com.troubastack.shared.join.emailLinkPreview
+import com.troubastack.shared.join.emailLoginOutcome
 import com.troubastack.shared.join.previewOutcome
 import com.troubastack.shared.join.registerOutcome
 import com.troubastack.shared.join.serverIdentity
@@ -32,6 +38,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
@@ -378,11 +385,94 @@ class HttpTransport(
             return if (resp.status == HttpStatusCode.Unauthorized) "Wrong username or password"
             else "Couldn't sign in (${resp.status.value})"
         }
-        val setCookie = resp.headers.getAll("Set-Cookie")?.firstOrNull()
-            ?: return "The server didn't return a session"
+        return if (keepSession(resp, baseUrl)) null else "The server didn't return a session"
+    }
+
+    /** Stores the session [resp] opened on [url]; false when it carries none. */
+    private fun keepSession(resp: HttpResponse, url: String): Boolean {
+        val setCookie = resp.headers.getAll("Set-Cookie")?.firstOrNull() ?: return false
         storage.putSecret(SESSION_COOKIE_KEY, setCookie.substringBefore(';')) // name=value only
-        storage.putSecret(SESSION_ORIGIN_KEY, originOf(baseUrl))              // bind it to this server
-        return null
+        storage.putSecret(SESSION_ORIGIN_KEY, originOf(url))                  // bind it to this server
+        emailRequests.clear()
+        return true
+    }
+
+    // T213 — log in by email. Every call names its server: the app stays on the one it uses, and signed in there, until
+    // the login has succeeded. A link's token is a credential like an invite's: passed along, never stored or logged.
+    private val emailRequests = EmailRequestMemory()
+
+    @Serializable private data class AuthMethods(val email: Boolean = false)
+    @Serializable private data class EmailLoginReq(val email: String, val next: String)
+    @Serializable private data class EmailLoginResp(val requestId: String = "")
+    @Serializable private data class EmailCodeReq(val requestId: String, val code: String)
+    @Serializable private data class EmailLinkResp(val username: String = "")
+    @Serializable private data class EmailSessionResp(val user: Who = Who(), val next: String = "") {
+        @Serializable data class Who(val username: String = "")
+    }
+    @Serializable private class NoFields
+
+    /** Does [url] offer email login? False for an older server (404) and when it does not answer. */
+    suspend fun emailLoginOffered(url: String): Boolean = quietly(false) {
+        withTimeout(8_000) {
+            val resp = client.get("${url.serverBase()}/api/auth/methods")
+            resp.status.isSuccess() && resp.body<AuthMethods>().email
+        }
+    }
+
+    /** Asks [url] to email a link and a code to [email]. Null when it could not be asked. A request made less than a
+     *  minute ago for the same address is returned as it is: see [EmailRequestMemory]. */
+    suspend fun requestEmailLogin(url: String, email: String, next: String = ""): EmailRequest? {
+        val base = url.serverBase()
+        emailRequests.recent(base, email, System.currentTimeMillis())?.let { return it }
+        return quietly(null) {
+            val resp = client.post("$base/api/auth/email/request") {
+                contentType(ContentType.Application.Json)
+                setBody(EmailLoginReq(email, next))
+            }
+            if (!resp.status.isSuccess()) null
+            else EmailRequest(base, email, resp.body<EmailLoginResp>().requestId, System.currentTimeMillis()).also(emailRequests::keep)
+        }
+    }
+
+    suspend fun loginWithEmailCode(request: EmailRequest, code: String): EmailLoginOutcome =
+        emailLogin(request.server, "verify", EmailCodeReq(request.requestId, code))
+
+    suspend fun previewEmailLink(url: String, token: String): EmailLinkPreview = quietly(EmailLinkPreview.Failed(0)) {
+        val resp = client.get("${url.serverBase()}/api/auth/email/link/$token")
+        emailLinkPreview(resp.status.value, if (resp.status.isSuccess()) resp.body<EmailLinkResp>().username else null)
+    }
+
+    suspend fun loginWithEmailLink(url: String, token: String): EmailLoginOutcome = emailLogin(url.serverBase(), "link/$token", NoFields())
+
+    /** On success the app moves to [base] and keeps the session, as after a password. */
+    private suspend inline fun <reified T : Any> emailLogin(base: String, path: String, body: T): EmailLoginOutcome =
+        quietly(EmailLoginOutcome.Failed(0)) {
+            val resp = client.post("$base/api/auth/email/$path") {
+                contentType(ContentType.Application.Json) // the server refuses anything else here
+                setBody(body)
+            }
+            val session = if (resp.status.isSuccess()) resp.body<EmailSessionResp>() else null
+            val outcome = emailLoginOutcome(resp.status.value, session?.user?.username, session?.next)
+            if (outcome is EmailLoginOutcome.SignedIn) {
+                if (resp.headers.getAll("Set-Cookie").isNullOrEmpty()) return@quietly EmailLoginOutcome.Failed(resp.status.value)
+                switchServer(base)
+                keepSession(resp, base)
+                storage.putSecret(LAST_USERNAME_KEY, outcome.username)
+            }
+            outcome
+        }
+
+    private fun String.serverBase() = trim().trimEnd('/')
+
+    /** [block], or [fallback] when the network or the answer fails. A cancelled call stays cancelled. */
+    private inline fun <R> quietly(fallback: R, block: () -> R): R = try {
+        block()
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        fallback
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        fallback
     }
 
     // A52 — join-from-a-link. Both routes are `a.auth(...)`-wrapped, so a session for THIS server is

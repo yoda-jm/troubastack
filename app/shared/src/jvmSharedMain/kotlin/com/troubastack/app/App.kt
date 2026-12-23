@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -175,11 +176,13 @@ fun App(platform: AppPlatform, themePref: ThemePref, onThemePref: (ThemePref) ->
         pendingLink?.value?.let { joinLink = it; pendingLink.value = null }
     }
     joinLink?.let { link ->
-        JoinDialog(
-            rawLink = link, storage = storage, transport = transport,
-            onClose = { joinLink = null },
-            onJoined = { joinLink = null; joinedTick++ },
-        )
+        key(link) { // a second link starts over: an answer still on its way for the first must not show under it
+            JoinDialog(
+                rawLink = link, storage = storage, transport = transport,
+                onClose = { joinLink = null; joinedTick++ }, // closed after signing in, before joining: Home must know too
+                onJoined = { joinLink = null; joinedTick++ },
+            )
+        }
     }
 
     // A53: the camera scanner is a full-screen mode. A decode hands the raw string to the join sheet (via

@@ -9,29 +9,10 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { isFullbleedPath, isLineupsPath } from "../routes";
 import { useAuth } from "../auth";
+import { studioEmbedded } from "../embedded";
 import { AccountMenu } from "./AccountMenu";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { GlobalError } from "./GlobalError";
-
-// T46: Studio embedded mode. The Android app hosts Studio in a WebView (I10, A06) and
-// opts in via `?embedded=1` on the entry URL — a param, NOT the JS bridge, so the nav
-// never flashes (the bridge handshake lands after first paint) and it's testable in
-// plain Playwright. Persisted to sessionStorage so it survives SPA navigation (the param
-// is only on the first load). When set we suppress the app topbar (its Bands/Invites/
-// profile/Log out duplicate the app's own chrome and read as an embedded browser); and
-// the Log out + account affordances go with it — the app owns the session it cookie-
-// seeds, so an in-WebView logout would silently break it.
-const EMBEDDED_KEY = "trouba_embedded";
-function studioEmbedded(): boolean {
-  try {
-    if (new URLSearchParams(window.location.search).get("embedded") === "1") {
-      sessionStorage.setItem(EMBEDDED_KEY, "1");
-    }
-    return sessionStorage.getItem(EMBEDDED_KEY) === "1";
-  } catch {
-    return new URLSearchParams(window.location.search).get("embedded") === "1";
-  }
-}
 
 export function Shell() {
   const { user, loading, logout } = useAuth();

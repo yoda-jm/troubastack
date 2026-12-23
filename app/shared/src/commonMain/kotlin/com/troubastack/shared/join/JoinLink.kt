@@ -13,6 +13,9 @@ sealed interface TroubaLink {
     /** A password-reset link — the app has no reset UI; A52 tells the user to open it in a browser. */
     data class PasswordReset(val origin: String, val token: String) : TroubaLink
 
+    /** T213 — the link of a login email: opens a session on [origin] for the account it was sent to. */
+    data class EmailLogin(val origin: String, val token: String) : TroubaLink
+
     /** Not something the app will act on; [reason] is human-readable. */
     data class Unsupported(val reason: String) : TroubaLink
 }
@@ -26,8 +29,12 @@ sealed interface JoinAction {
     data class SignIn(val origin: String, val token: String) : JoinAction
 
     /** A DIFFERENT (or first-ever) server ⇒ the person must confirm the host before typing a password
-     *  into it. Never skippable, including first-run ([current] == null). */
-    data class ConfirmServer(val current: String?, val target: String, val token: String) : JoinAction
+     *  into it. Never skippable, including first-run ([current] == null). [emailLogin]: the token is a login
+     *  email's, not an invite's. */
+    data class ConfirmServer(val current: String?, val target: String, val token: String, val emailLogin: Boolean = false) : JoinAction
+
+    /** T213 — a login email's link for the server already in use ⇒ name the account, then sign in. */
+    data class EmailSignIn(val origin: String, val token: String) : JoinAction
 
     /** Nothing to do — a reset link, or an unsupported/hostile string. [reason] is shown. */
     data class Blocked(val reason: String) : JoinAction
@@ -82,8 +89,8 @@ private fun isTokenChar(c: Char): Boolean =
 
 /**
  * A51 — turn an arbitrary scanned/pasted string into a [TroubaLink]. Refuses, in order: any scheme other
- * than http/https; a URL with userinfo; a URL with no host; a path that isn't exactly `/join/<tok>` or
- * `/reset-password/<tok>` (one trailing slash, and a query/fragment, are ignored); a token that is empty,
+ * than http/https; a URL with userinfo; a URL with no host; a path that isn't exactly `/join/<tok>`,
+ * `/login-email/<tok>` or `/reset-password/<tok>` (one trailing slash, and a query/fragment, are ignored); a token that is empty,
  * over 512 chars, or contains anything outside `[A-Za-z0-9_-]`. The token length is NOT pinned to today's
  * 32 chars — that is the server's business (widening it must not break the app); charset + a sane cap are.
  */
@@ -101,17 +108,26 @@ fun parseTroubaLink(raw: String): TroubaLink {
 
     val path = afterScheme.substring(authority.length).substringBefore('?').substringBefore('#')
     val parts = path.trim('/').split('/')
-    if (parts.size != 2) return TroubaLink.Unsupported("Not a join or reset link.")
+    if (parts.size != 2) return TroubaLink.Unsupported("Not a join, login or reset link.")
     val (kind, token) = parts
     if (token.isEmpty() || token.length > 512 || !token.all(::isTokenChar)) {
-        return TroubaLink.Unsupported("The invite code is malformed.")
+        return TroubaLink.Unsupported(if (kind == "login-email") "The login link is malformed." else "The invite code is malformed.")
     }
     return when (kind) {
         "join" -> TroubaLink.Join(origin, token)
+        "login-email" -> TroubaLink.EmailLogin(origin, token)
         "reset-password" -> TroubaLink.PasswordReset(origin, token)
-        else -> TroubaLink.Unsupported("Not a join or reset link.")
+        else -> TroubaLink.Unsupported("Not a join, login or reset link.")
     }
 }
+
+/**
+ * T213 — the invite a login was asked for, if any. A login started from an invitation carries it as the in-app path
+ * to return to ([next], from the server); the app then goes on with that invite. Read with the same grammar as a
+ * scanned link, and only as a path of [origin]. Any other path is a Studio page, which the app does not open.
+ */
+fun inviteInNext(origin: String, next: String): String? =
+    if (!next.startsWith("/")) null else (parseTroubaLink(origin + next) as? TroubaLink.Join)?.takeIf { it.origin == origin }?.token
 
 /**
  * A51 — decide what to do with a parsed [link], given the app's [currentOrigin] (its stored server, or
@@ -130,5 +146,10 @@ fun joinDecision(link: TroubaLink, currentOrigin: String?, hasSession: Boolean):
         } else {
             JoinAction.ConfirmServer(current = current, target = link.origin, token = link.token)
         }
+    }
+    is TroubaLink.EmailLogin -> {
+        val current = currentOrigin?.let { normalizeOrigin(it) }
+        if (current != null && current == link.origin) JoinAction.EmailSignIn(link.origin, link.token)
+        else JoinAction.ConfirmServer(current = current, target = link.origin, token = link.token, emailLogin = true)
     }
 }

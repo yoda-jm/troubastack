@@ -6,6 +6,7 @@ import { AboutLink } from "../components/AboutLink";
 import { AuthWordmark } from "../components/AuthWordmark";
 import { EmailLogin } from "../components/EmailLogin";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { OpenInApp } from "../components/OpenInApp";
 import { safeNext } from "../safeNext";
 
 export function Login() {
@@ -85,6 +86,7 @@ export function Login() {
       )}
       </>
       )}
+      <OpenInApp path={next} />
       <p>
         No account?{" "}
         <Link to={params.get("next") ? `/register?next=${encodeURIComponent(params.get("next")!)}` : "/register"}>

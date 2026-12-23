@@ -27,6 +27,28 @@ class JoinLinkTest {
         assertEquals(TroubaLink.PasswordReset("https://h", "rtok"), parseTroubaLink("https://h/reset-password/rtok"))
     }
 
+    @Test fun login_email_link_parses() {
+        assertEquals(TroubaLink.EmailLogin("https://h", "tok"), parseTroubaLink("https://h/login-email/tok"))
+        assertTrue(parseTroubaLink("https://trusted@h/login-email/tok") is TroubaLink.Unsupported)
+        assertTrue(parseTroubaLink("https://h/login-email/t%2Fk") is TroubaLink.Unsupported)
+    }
+
+    @Test fun a_login_link_confirms_any_server_but_the_current_one() {
+        val link = TroubaLink.EmailLogin("https://h", "tok")
+        assertEquals(JoinAction.EmailSignIn("https://h", "tok"), joinDecision(link, "https://H:443", hasSession = true))
+        assertEquals(JoinAction.EmailSignIn("https://h", "tok"), joinDecision(link, "https://h", hasSession = false))
+        assertEquals(JoinAction.ConfirmServer("https://o", "https://h", "tok", emailLogin = true), joinDecision(link, "https://o", hasSession = true))
+        assertEquals(JoinAction.ConfirmServer(null, "https://h", "tok", emailLogin = true), joinDecision(link, null, hasSession = false))
+    }
+
+    @Test fun only_an_invite_of_the_same_server_is_followed_after_a_login() {
+        assertEquals("abc", inviteInNext("https://h", "/join/abc"))
+        assertEquals("abc", inviteInNext("https://h", "/join/abc?noapp=1"))
+        for (next in listOf("", "/me", "/bands/1", "/login-email/x", "/reset-password/x", "https://o/join/abc", "@o/join/abc", ".o/join/abc", ":1/join/abc", "//o/join/abc")) {
+            assertEquals(null, inviteInNext("https://h", next), next)
+        }
+    }
+
     // ---- parseTroubaLink: the refuse rows -------------------------------------------------------
 
     @Test fun no_scheme_is_unsupported() {

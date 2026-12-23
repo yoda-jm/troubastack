@@ -236,6 +236,14 @@ input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
 .email-code > button { align-self: flex-start; }
 .auth-page .email-code > button { align-self: stretch; }
 .email-code input[autocomplete="one-time-code"] { font-family: var(--font-mono); font-size: 1.2rem; letter-spacing: .12em; }
+/* T213: "Open in TroubaStage", a link that looks like the secondary button it sits beside. */
+.open-in-app { margin-top: .7rem; }
+.open-in-app .button {
+  display: block; text-align: center; font-weight: 600; font-size: .95rem; padding: .55rem 1rem;
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--fg);
+}
+.open-in-app .button:hover { border-color: var(--brand); text-decoration: none; }
+.open-in-app p { margin: .5rem 0 0; font-size: .85rem; }
 .email-code-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .auth-page > p { text-align: center; color: var(--muted); }
 /* BRAND11: the "About TroubaStudio" link — tertiary to the login/register toggle above it, so a touch

@@ -4,6 +4,7 @@ import { ApiError, api } from "../api";
 import { useAuth } from "../auth";
 import { AuthWordmark } from "../components/AuthWordmark";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { OpenInApp } from "../components/OpenInApp";
 import { safeNext } from "../safeNext";
 
 const GONE = "This link has expired or was already used.";
@@ -75,6 +76,7 @@ export function EmailLink() {
               <button type="button" className="primary" data-testid="email-link-login" disabled={busy} onClick={() => void onLogin()}>
                 {busy ? "Logging in…" : `Log in as @${target.username}`}
               </button>
+              <OpenInApp path={`/login-email/${token}`} />
             </>
           )}
           {!target && !error && <p className="muted">Checking your link…</p>}

@@ -1,13 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../api";
+import { RESEND_SECONDS } from "../emailSent";
 import { ErrorBanner } from "./ErrorBanner";
-
-/** The server sends one email a minute (T213). Asking sooner sends nothing, so the button waits. */
-export const RESEND_SECONDS = 60;
 
 /**
  * EmailCode is the field for an emailed code (T213), shared by login, registration and the profile. `sentAt` is when
- * the email was asked for; `onResend` asks for another one.
+ * the email was asked for; `onResend` asks for another one, which the server refuses within a minute: the button waits.
  */
 export function EmailCode({
   sentAt,
