@@ -41,6 +41,14 @@ fun emailLinkPreview(status: Int, username: String?): EmailLinkPreview = when {
     else -> EmailLinkPreview.Failed(status)
 }
 
+/** An account name as the app's own sentences may carry it: it comes from a server that may not be trusted, so it can
+ *  neither fill the screen nor break or reverse the line. */
+fun shownUsername(name: String): String {
+    val plain = name.filterNot { it.isISOControl() || it.category in UNSHOWN }
+    return if (plain.length > 40) plain.take(40) + "…" else plain
+}
+private val UNSHOWN = setOf(CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR)
+
 /** The outcome of signing in with a link or a code. */
 sealed interface EmailLoginOutcome {
     /** [next]: the path the login was asked from, or "". */

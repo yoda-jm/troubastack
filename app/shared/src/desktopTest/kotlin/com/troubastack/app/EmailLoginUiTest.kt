@@ -41,6 +41,7 @@ class EmailLoginUiTest {
             return when {
                 line == "GET /api/version" -> Triple(200, "", """{"product":"troubastack","apiVersion":1,"version":"x"}""")
                 line == "GET /api/auth/methods" -> Triple(200, "", """{"password":true,"email":$offered}""")
+                line == "POST /api/auth/login" -> if ("right" in body) Triple(200, session, who) else Triple(401, "", "{}")
                 line == "POST /api/auth/email/request" -> Triple(202, "", """{"requestId":"r1","expiresInSeconds":900}""")
                 line.startsWith("POST /api/auth/email/") && type != "application/json" -> Triple(415, "", """{"error":"x"}""")
                 line == "POST /api/auth/email/verify" ->
@@ -163,6 +164,31 @@ class EmailLoginUiTest {
         press("Sign in as @ann")
         waitFor("The Band")
         onNodeWithText("Join").assertExists()
+    }
+
+    @Test
+    fun anInviteToAnotherServer_keepsTheOldSessionUntilSignedInThere() = runComposeUiTest {
+        storage.putSecret("coreUrl", "http://old.example"); storage.putSecret(SESSION_ORIGIN_KEY, "http://old.example"); storage.putSecret(SESSION_COOKIE_KEY, "s=old")
+        storage.putSecret(LAST_USERNAME_KEY, "oldname")
+        setContent { JoinDialog("${core.origin}/join/inv", storage, transport, onClose = {}, onJoined = {}) }
+        waitFor("Continue"); press("Continue")
+        waitFor("New here? Create an account")
+        onNodeWithText("oldname").assertDoesNotExist()
+        type("Username", "ann"); type("Password", "wrong"); press("Sign in")
+        waitFor("Wrong username or password")
+        assertEquals("s=old", storage.getSecret(SESSION_COOKIE_KEY), "trying must not sign out")
+        assertEquals("http://old.example", storage.getSecret("coreUrl"))
+        type("Password", "right"); press("Sign in") // typed before what is there: contains "right"
+        waitFor("The Band")
+        assertEquals("trouba_session=new", storage.getSecret(SESSION_COOKIE_KEY))
+        assertEquals(core.origin, storage.getSecret("coreUrl"))
+    }
+
+    @Test
+    fun anInviteToMyOwnServer_afterSigningOut_doesNotCallItUnknown() = runComposeUiTest {
+        storage.putSecret("coreUrl", core.origin)
+        setContent { JoinDialog("${core.origin}/join/inv", storage, transport, onClose = {}, onJoined = {}) }
+        waitFor("is for the server you signed out of.")
     }
 
     @Test

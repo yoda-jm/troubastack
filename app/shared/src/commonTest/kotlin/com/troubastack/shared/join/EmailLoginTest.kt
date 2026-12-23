@@ -33,4 +33,10 @@ class EmailLoginTest {
         assertEquals(EmailLoginOutcome.Refused, emailLoginOutcome(404, null, null))
         assertEquals(EmailLoginOutcome.Failed(0), emailLoginOutcome(0, null, null))
     }
+
+    @Test fun a_shown_username_cannot_take_over_the_sentence() {
+        assertEquals("ann", shownUsername("ann"))
+        assertEquals("ann? Yes", shownUsername("ann?\n\u202E Yes\u200B"))
+        assertEquals("a".repeat(40) + "…", shownUsername("a".repeat(500)))
+    }
 }

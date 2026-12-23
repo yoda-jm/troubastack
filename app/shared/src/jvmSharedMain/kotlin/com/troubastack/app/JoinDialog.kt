@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.troubastack.shared.distribution.originOf
 import com.troubastack.shared.join.AcceptOutcome
 import com.troubastack.shared.join.EmailLinkPreview
 import com.troubastack.shared.join.EmailLoginOutcome
@@ -43,8 +44,10 @@ import com.troubastack.shared.join.ServerIdentity
 import com.troubastack.shared.join.TroubaLink
 import com.troubastack.shared.join.inviteInNext
 import com.troubastack.shared.join.joinDecision
+import com.troubastack.shared.join.normalizeOrigin
 import com.troubastack.shared.join.parseTroubaLink
 import com.troubastack.shared.join.reasonSentence
+import com.troubastack.shared.join.shownUsername
 import com.troubastack.shared.seams.SESSION_ORIGIN_KEY
 import com.troubastack.shared.seams.Storage
 import com.troubastack.shared.ui.GlyphText
@@ -148,18 +151,15 @@ fun JoinDialog(
         }
     }
 
-    // T123: verify the target host BEFORE any password field, then switch + sign in. A host that doesn't
+    // T123: verify the target host BEFORE any password field, then sign in. A host that doesn't
     // identify as TroubaStack is refused here (no password ever shown) — the real protection behind the
     // scanner (A53). Runs on Continue from the ConfirmServer step.
     fun verifyThenSignIn(target: String, emailLogin: Boolean) {
         step = JoinStep.Busy("Verifying $target…")
         scope.launch {
             step = when (val id = transport.probeServerIdentity(target)) {
-                // T213: the app moves to that server only once signed in there.
-                ServerIdentity.TroubaStack -> if (emailLogin) { previewEmailLink(target); return@launch } else {
-                    transport.switchServer(target)   // point at the target, drop the old session
-                    JoinStep.SignIn(target)          // switching means no session here yet
-                }
+                // The app moves to that server only once signed in there: giving up here signs nobody out.
+                ServerIdentity.TroubaStack -> if (emailLogin) { previewEmailLink(target); return@launch } else JoinStep.SignIn(target)
                 is ServerIdentity.TooNew -> JoinStep.Blocked(
                     "$target needs a newer TroubaStage (it speaks API v${id.serverApi}, this app knows v${id.clientMax}). Update the app to join.",
                 )
@@ -222,7 +222,11 @@ fun JoinDialog(
                     is JoinStep.Confirm -> {
                         Text(
                             (if (s.emailLogin) "This login link" else "This invite") +
-                                if (s.current == null) " points at a server you haven't used before." else " is for a different server.",
+                                when {
+                                    s.current != null -> " is for a different server."
+                                    normalizeOrigin(transport.currentOrigin) == s.target -> " is for the server you signed out of."
+                                    else -> " points at a server you haven't used before."
+                                },
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         HostLine(if (s.emailLogin) "Login server" else "Invite server", s.target)
@@ -260,18 +264,18 @@ fun JoinDialog(
                     }
 
                     is JoinStep.EmailReview -> {
-                        Text("Sign in to ${s.origin} as @${s.username}?", style = MaterialTheme.typography.bodyMedium)
+                        Text("Sign in to ${s.origin} as @${shownUsername(s.username)}?", style = MaterialTheme.typography.bodyMedium)
                         if (transport.isConnected) {
                             Text("This replaces the account signed in on this device.", style = MaterialTheme.typography.bodySmall)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { token.clear(); onClose() }) { Text("Cancel") }
-                            Button(onClick = { signInWithEmailLink(s.origin) }) { Text("Sign in as @${s.username}") }
+                            Button(onClick = { signInWithEmailLink(s.origin) }) { Text("Sign in as @${shownUsername(s.username)}") }
                         }
                     }
 
                     is JoinStep.SignedIn -> {
-                        Text("You're signed in as @${s.username}.", style = MaterialTheme.typography.bodyMedium)
+                        Text("You're signed in as @${shownUsername(s.username)}.", style = MaterialTheme.typography.bodyMedium)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Button(onClick = onJoined) { Text("Done") }
                         }
@@ -334,19 +338,20 @@ private fun SignInStep(
     var registering by remember { mutableStateOf(false) }
     val emailOffered = emailLoginOffered(origin, transport)
     var byEmail by remember { mutableStateOf(false) }
-    var username by remember { mutableStateOf(storage.getSecret(LAST_USERNAME_KEY) ?: "") }
+    // The remembered name belongs to the server in use, not to another one a link leads to.
+    var username by remember { mutableStateOf(if (originOf(origin) == originOf(transport.currentOrigin)) storage.getSecret(LAST_USERNAME_KEY).orEmpty() else "") }
     var displayName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    // Sign in against the (already-selected) server, then continue the join. Shared by both paths — after a
+    // Sign in on [origin], then continue the join. Shared by both paths — after a
     // register we sign in with the same credentials so PendingToken redeems without restarting.
     fun signInThen(u: String, p: String) {
         scope.launch {
             val err = try {
-                transport.connect(u, p)
+                transport.connect(u, p, origin)
             } catch (e: Exception) {
                 "Couldn't reach the server"
             }
@@ -367,7 +372,7 @@ private fun SignInStep(
             if (password.length < MIN_PASSWORD) { error = "Use at least $MIN_PASSWORD characters."; return@create }
             busy = true; error = null
             scope.launch {
-                when (transport.register(username, displayName, password)) {
+                when (transport.register(origin, username, displayName, password)) {
                     RegisterOutcome.Created -> signInThen(username.trim(), password) // keeps busy until sign-in resolves
                     RegisterOutcome.NameTaken -> { busy = false; error = "That name is taken — try another." }
                     is RegisterOutcome.Failed -> { busy = false; error = "Couldn't create the account. Try again." }

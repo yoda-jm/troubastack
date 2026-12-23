@@ -91,6 +91,20 @@ class JoinLinkTest {
         assertTrue(r is TroubaLink.Unsupported, "userinfo URL must be Unsupported, was $r")
     }
 
+    @Test fun a_host_the_network_library_would_read_differently_is_rejected() {
+        // The app would show the whole text and contact another server (a backslash ends the host there).
+        for (host in listOf("evil.example\\.good.example", "evil.example%2F.good.example", "g\u043Eod.example", "good\u3002example",
+            "good.example\t", "good example", "h:+80", "h:\u0661", "h:0", "h:70000", "[::1%25eth0]", "[good.example]", "[]")) {
+            for (kind in listOf("join", "login-email")) {
+                val r = parseTroubaLink("https://$host/$kind/tok")
+                assertTrue(r is TroubaLink.Unsupported, "$host must be Unsupported, was $r")
+            }
+        }
+        // Control: ordinary hosts of a band's own server still pass.
+        for (host in listOf("my_pi.local:8080", "192.168.1.23:8080", "xn--caf-dma.example", "[fe80::1]:8080"))
+            assertEquals(TroubaLink.Join("https://$host", "tok"), parseTroubaLink("https://$host/join/tok"))
+    }
+
     @Test fun javascript_scheme_payload_is_rejected() {
         assertTrue(parseTroubaLink("javascript:alert(1)//h/join/tok") is TroubaLink.Unsupported)
         assertTrue(parseTroubaLink("file:///join/tok") is TroubaLink.Unsupported)

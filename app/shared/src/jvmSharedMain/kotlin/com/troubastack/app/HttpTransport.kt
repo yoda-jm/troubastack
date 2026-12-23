@@ -374,10 +374,12 @@ class HttpTransport(
         }.getOrDefault(Presence.Unreachable) // timeout / connection refused / DNS
     }
 
-    /** Log in against the persisted server URL; on success store the session cookie. Returns a
-     *  human-readable error message, or null on success. */
-    suspend fun connect(username: String, password: String): String? {
-        val resp = client.post("$baseUrl/api/auth/login") {
+    /** Log in against the persisted server URL, or [url]; on success store the session cookie. The app moves to [url]
+     *  only then, so giving up on another server's sign-in signs nobody out. Returns a human-readable error message, or
+     *  null on success. */
+    suspend fun connect(username: String, password: String, url: String? = null): String? {
+        val base = url?.serverBase() ?: baseUrl
+        val resp = client.post("$base/api/auth/login") {
             contentType(ContentType.Application.Json)
             setBody(LoginReq(username, password))
         }
@@ -385,7 +387,15 @@ class HttpTransport(
             return if (resp.status == HttpStatusCode.Unauthorized) "Wrong username or password"
             else "Couldn't sign in (${resp.status.value})"
         }
-        return if (keepSession(resp, baseUrl)) null else "The server didn't return a session"
+        val kept = if (url != null) moveWithSession(resp, base) else keepSession(resp, base)
+        return if (kept) null else "The server didn't return a session"
+    }
+
+    /** Points the app at [base] and stores the session [resp] opened there. Without a session nothing changes. */
+    private fun moveWithSession(resp: HttpResponse, base: String): Boolean {
+        if (resp.headers.getAll("Set-Cookie").isNullOrEmpty()) return false
+        switchServer(base)
+        return keepSession(resp, base)
     }
 
     /** Stores the session [resp] opened on [url]; false when it carries none. */
@@ -454,9 +464,7 @@ class HttpTransport(
             val session = if (resp.status.isSuccess()) resp.body<EmailSessionResp>() else null
             val outcome = emailLoginOutcome(resp.status.value, session?.user?.username, session?.next)
             if (outcome is EmailLoginOutcome.SignedIn) {
-                if (resp.headers.getAll("Set-Cookie").isNullOrEmpty()) return@quietly EmailLoginOutcome.Failed(resp.status.value)
-                switchServer(base)
-                keepSession(resp, base)
+                if (!moveWithSession(resp, base)) return@quietly EmailLoginOutcome.Failed(resp.status.value)
                 storage.putSecret(LAST_USERNAME_KEY, outcome.username)
             }
             outcome
@@ -476,8 +484,8 @@ class HttpTransport(
     }
 
     // A52 — join-from-a-link. Both routes are `a.auth(...)`-wrapped, so a session for THIS server is
-    // required; the flow arranges baseUrl == the link's origin (a Redeem is already there; a SignIn signs
-    // in here; a ConfirmServer switchServer()s here first) before calling either. The token is a bearer
+    // required; the flow arranges baseUrl == the link's origin (a Redeem is already there; signing in on the
+    // link's server moves the app there) before calling either. The token is a bearer
     // credential passed as an argument — NEVER stored, NEVER logged (no logging plugin is installed, and
     // we log the host not the token anywhere else).
     @Serializable private data class InviteResp(
@@ -487,13 +495,13 @@ class HttpTransport(
 
     @Serializable private data class RegisterReq(val username: String, val displayName: String, val password: String)
 
-    /** A57: create an account (`POST /api/auth/register`) so an invited newcomer can join. The route is
+    /** A57: create an account on [url] (`POST /api/auth/register`) so an invited newcomer can join. The route is
      *  unauthenticated and open already, so this widens NO capability — it makes the supported path
      *  reachable from the app. On [RegisterOutcome.Created] the caller signs in and continues the join;
      *  409 ⇒ [RegisterOutcome.NameTaken] (recoverable). Never sends/needs a session. */
-    suspend fun register(username: String, displayName: String, password: String): RegisterOutcome =
+    suspend fun register(url: String, username: String, displayName: String, password: String): RegisterOutcome =
         runCatching {
-            val resp = client.post("$baseUrl/api/auth/register") {
+            val resp = client.post("${url.serverBase()}/api/auth/register") {
                 contentType(ContentType.Application.Json)
                 setBody(RegisterReq(username.trim(), displayName.trim(), password))
             }
@@ -555,10 +563,9 @@ class HttpTransport(
         }.getOrNull()
     }
 
-    /** A52: point the app at [url] for a join that named a different server, dropping any session bound to
-     *  the OLD origin (defense-in-depth with [sessionCookieFor]). The ConfirmServer path calls this after
-     *  the person confirms the host — so a subsequent sign-in + accept run against the chosen server. */
-    fun switchServer(url: String) {
+    /** A52: point the app at [url], dropping any session bound to the OLD origin (defense-in-depth with
+     *  [sessionCookieFor]). Only once signed in there: see [moveWithSession]. */
+    private fun switchServer(url: String) {
         dropSessionIfOriginChanged(storage, url.trim(), clearWebCookies)
         storage.putSecret(CORE_URL_KEY, url.trim())
     }

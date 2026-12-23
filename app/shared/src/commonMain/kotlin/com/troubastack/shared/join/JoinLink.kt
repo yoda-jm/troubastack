@@ -47,6 +47,10 @@ sealed interface JoinAction {
  * drop path/query/fragment, keep an IPv6 literal (`[::1]`) intact. **Userinfo is rejected (null)** — not
  * stripped — because `http://trusted-host@192.0.2.9/…` has host `192.0.2.9`, and any UI that displayed a
  * stripped host would show the wrong server.
+ *
+ * The host must also be plain: ASCII letters, digits, `.`, `-` and `_`, or a bracketed IPv6. The network library reads
+ * anything else its own way: it contacts `evil.com` for `evil.com\.good.example`, and a Cyrillic letter that looks like
+ * an "o" names another server. An international name still works in its ASCII (`xn--`) form.
  */
 internal fun normalizeOrigin(url: String): String? {
     val t = url.trim()
@@ -57,11 +61,19 @@ internal fun normalizeOrigin(url: String): String? {
     val authority = t.substring(sep + 3).substringBefore('/').substringBefore('?').substringBefore('#')
     if (authority.isEmpty() || authority.contains('@')) return null // userinfo rejected outright
     val (host, port) = splitHostPort(authority) ?: return null
-    if (host.isEmpty()) return null
+    if (!isPlainHost(host)) return null
     val hostLc = host.lowercase()
     val defaultPort = if (scheme == "http") 80 else 443
     return if (port != null && port != defaultPort) "$scheme://$hostLc:$port" else "$scheme://$hostLc"
 }
+
+private fun isPlainHost(host: String): Boolean =
+    if (host.startsWith("[")) host.length > 2 && host.substring(1, host.length - 1).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+    else host.isNotEmpty() && host.all { isTokenChar(it) || it == '.' }
+
+/** ASCII digits only: `toInt` alone also reads a sign and other scripts' digits. */
+private fun portOf(text: String): Int? =
+    text.takeIf { t -> t.isNotEmpty() && t.all { it in '0'..'9' } }?.toIntOrNull()?.takeIf { it in 1..65535 }
 
 /** Split an authority into host + optional numeric port, keeping an IPv6 `[..]` literal whole. Null if
  *  malformed (unterminated bracket, non-numeric port). */
@@ -73,14 +85,14 @@ private fun splitHostPort(authority: String): Pair<String, Int?>? {
         val rest = authority.substring(close + 1)
         val port = when {
             rest.isEmpty() -> null
-            rest.startsWith(":") -> rest.substring(1).toIntOrNull() ?: return null
+            rest.startsWith(":") -> portOf(rest.substring(1)) ?: return null
             else -> return null
         }
         return host to port
     }
     val colon = authority.indexOf(':')
     if (colon < 0) return authority to null
-    val port = authority.substring(colon + 1).toIntOrNull() ?: return null
+    val port = portOf(authority.substring(colon + 1)) ?: return null
     return authority.substring(0, colon) to port
 }
 
