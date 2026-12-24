@@ -2,6 +2,7 @@ package sync
 
 import (
 	"sync"
+	"time"
 
 	"troubastack/core/internal/domain"
 )
@@ -97,6 +98,9 @@ type Hub struct {
 	// deployments without it: a create or move stores no link, and a restyle keeps the stored one.
 	anchorer ChartAnchorer
 
+	// pingEvery is pingPeriod, shorter in tests.
+	pingEvery time.Duration
+
 	mu         sync.Mutex
 	rooms      map[string]*room  // keyed by engine songID
 	applyLocks map[string]*muRef // per-song apply serialization (read-version → Apply)
@@ -119,12 +123,14 @@ func (r *muRef) Unlock() { r.m.Unlock() }
 
 // NewHub builds a Hub over the shared apply engine and the membership/session gate.
 func NewHub(eng Engine, auth Auth) *Hub {
-	return &Hub{eng: eng, auth: auth, rooms: map[string]*room{}, applyLocks: map[string]*muRef{}}
+	return &Hub{eng: eng, auth: auth, pingEvery: pingPeriod, rooms: map[string]*room{}, applyLocks: map[string]*muRef{}}
 }
 
 // New returns a Hub with nil dependencies (kept for callers that wire later). Prefer
 // NewHub. A nil-dependency Hub cannot serve connections.
-func New() *Hub { return &Hub{rooms: map[string]*room{}, applyLocks: map[string]*muRef{}} }
+func New() *Hub {
+	return &Hub{pingEvery: pingPeriod, rooms: map[string]*room{}, applyLocks: map[string]*muRef{}}
+}
 
 // room is one song's live membership: the set of connected clients. Its mutex guards
 // the conns set; the engine (not this mutex) serializes the actual applies.

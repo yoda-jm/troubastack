@@ -178,12 +178,14 @@ type conn struct {
 	room     *room
 	songID   string
 	authorID string
-	// role is the author's band role ("admin"|"conductor"|"member"), resolved at
-	// upgrade time. It gates the conductor zone (#3) and layer-access changes (#4).
+	// role is the author's band role ("admin"|"conductor"|"member"), resolved again before
+	// each edit by the read pump, its only user. It gates the conductor zone (#3) and
+	// layer-access changes (#4).
 	role string
-	// token is the session this socket was opened with, checked again while it stays open (sessionOver).
-	token string
-	send  chan []byte
+	// token and bandID are what this socket was opened with, checked again while it stays open (access).
+	token  string
+	bandID string
+	send   chan []byte
 	// sendClosed guards close(send) so it happens EXACTLY once. Both closers — broadcast dropping a slow
 	// consumer, and unregister tearing a conn down — close under r.mu, so a close never races a send; the
 	// CAS additionally makes the two closers idempotent with respect to each other (whichever wins the
@@ -244,6 +246,7 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, token, bandID, songI
 		authorID: userID,
 		role:     role,
 		token:    token,
+		bandID:   bandID,
 		send:     make(chan []byte, sendBuffer),
 	}
 	h.register(c)
@@ -314,7 +317,7 @@ func (c *conn) readPump() {
 		if in.Type != "mutation" {
 			continue
 		}
-		if c.sessionOver() {
+		if c.role, err = c.access(); err != nil {
 			return
 		}
 		c.handleMutation(in.Mutation)
@@ -324,7 +327,7 @@ func (c *conn) readPump() {
 // writePump is the only writer of the socket: it drains the send channel and pings on
 // a cadence. A closed send channel (slow-consumer drop or normal teardown) ends it.
 func (c *conn) writePump() {
-	ticker := time.NewTicker(pingPeriod)
+	ticker := time.NewTicker(c.hub.pingEvery)
 	defer func() {
 		ticker.Stop()
 		_ = c.ws.Close()
@@ -341,7 +344,7 @@ func (c *conn) writePump() {
 				return
 			}
 		case <-ticker.C:
-			if c.sessionOver() {
+			if _, err := c.access(); err != nil {
 				return
 			}
 			_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
@@ -352,11 +355,15 @@ func (c *conn) writePump() {
 	}
 }
 
-// sessionOver reports whether the session was ended after the upgrade: logged out, or disconnected from another
-// device (T214). Checked before every edit, and at every ping for a socket that only reads.
-func (c *conn) sessionOver() bool {
-	_, err := c.hub.auth.UserForToken(c.token)
-	return err != nil
+// access checks again what the upgrade checked, and returns the author's present band role. It fails once the session
+// was ended (T214), the author left or was removed from the band, or the song was deleted (T218). Called before every
+// edit, and at every ping for a socket that only reads.
+func (c *conn) access() (role string, err error) {
+	if _, err := c.hub.auth.UserForToken(c.token); err != nil {
+		return "", err
+	}
+	_, role, err = c.hub.auth.SongForMember(c.authorID, c.bandID, c.songID)
+	return role, err
 }
 
 // sendTo queues a frame to this single connection (used for rejects). A full buffer
