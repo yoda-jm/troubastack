@@ -9,16 +9,21 @@ import com.troubastack.shared.home.bandLabel
 import com.troubastack.shared.join.AcceptOutcome
 import com.troubastack.shared.join.EmailLinkPreview
 import com.troubastack.shared.join.EmailLoginOutcome
+import com.troubastack.shared.join.EmailRegisterOutcome
 import com.troubastack.shared.join.EmailRequest
 import com.troubastack.shared.join.EmailRequestMemory
+import com.troubastack.shared.join.LoginMethods
+import com.troubastack.shared.join.NewAccount
 import com.troubastack.shared.join.PreviewResult
 import com.troubastack.shared.join.RegisterOutcome
 import com.troubastack.shared.join.ServerIdentity
 import com.troubastack.shared.join.acceptOutcome
 import com.troubastack.shared.join.emailLinkPreview
 import com.troubastack.shared.join.emailLoginOutcome
+import com.troubastack.shared.join.emailRegisterRefusal
 import com.troubastack.shared.join.previewOutcome
 import com.troubastack.shared.join.registerOutcome
+import com.troubastack.shared.join.secondsUntilResend
 import com.troubastack.shared.join.serverIdentity
 import com.troubastack.shared.seams.SESSION_COOKIE_KEY
 import com.troubastack.shared.seams.SESSION_ORIGIN_KEY
@@ -411,8 +416,9 @@ class HttpTransport(
     // the login has succeeded. A link's token is a credential like an invite's: passed along, never stored or logged.
     private val emailRequests = EmailRequestMemory()
 
-    @Serializable private data class AuthMethods(val email: Boolean = false)
+    @Serializable private data class AuthMethods(val password: Boolean = true, val email: Boolean = false)
     @Serializable private data class EmailLoginReq(val email: String, val next: String)
+    @Serializable private data class EmailRegisterReq(val username: String, val displayName: String, val email: String, val next: String)
     @Serializable private data class EmailLoginResp(val requestId: String = "")
     @Serializable private data class EmailCodeReq(val requestId: String, val code: String)
     @Serializable private data class EmailLinkResp(val username: String = "")
@@ -421,11 +427,11 @@ class HttpTransport(
     }
     @Serializable private class NoFields
 
-    /** Does [url] offer email login? False for an older server (404) and when it does not answer. */
-    suspend fun emailLoginOffered(url: String): Boolean = quietly(false) {
+    /** The ways of signing in to [url]. Passwords only for an older server (404) and when it does not answer. */
+    suspend fun loginMethods(url: String): LoginMethods = quietly(LoginMethods()) {
         withTimeout(8_000) {
             val resp = client.get("${url.serverBase()}/api/auth/methods")
-            resp.status.isSuccess() && resp.body<AuthMethods>().email
+            if (resp.status.isSuccess()) resp.body<AuthMethods>().let { LoginMethods(it.password, it.email) } else LoginMethods()
         }
     }
 
@@ -441,6 +447,26 @@ class HttpTransport(
             }
             if (!resp.status.isSuccess()) null
             else EmailRequest(base, email, resp.body<EmailLoginResp>().requestId, System.currentTimeMillis()).also(emailRequests::keep)
+        }
+    }
+
+    /** T217 — asks [url] to email the code that creates [account]. A request made less than a minute ago for the same
+     *  account and address is returned as it is, as in [requestEmailLogin]. */
+    suspend fun requestEmailRegister(url: String, account: NewAccount, email: String, next: String = ""): EmailRegisterOutcome {
+        val base = url.serverBase()
+        val now = System.currentTimeMillis()
+        emailRequests.recent(base, email, now)?.let {
+            return if (it.newAccount == account) EmailRegisterOutcome.Asked(it) else EmailRegisterOutcome.TooSoon(it.secondsUntilResend(now))
+        }
+        return quietly(EmailRegisterOutcome.Failed(0)) {
+            val resp = client.post("$base/api/auth/email/register") {
+                contentType(ContentType.Application.Json)
+                setBody(EmailRegisterReq(account.username, account.displayName, email, next))
+            }
+            if (!resp.status.isSuccess()) emailRegisterRefusal(resp.status.value)
+            else EmailRegisterOutcome.Asked(
+                EmailRequest(base, email, resp.body<EmailLoginResp>().requestId, System.currentTimeMillis(), account).also(emailRequests::keep),
+            )
         }
     }
 

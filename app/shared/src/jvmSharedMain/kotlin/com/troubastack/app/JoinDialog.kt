@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -336,7 +337,7 @@ private fun SignInStep(
     onSignedIn: () -> Unit,
 ) {
     var registering by remember { mutableStateOf(false) }
-    val emailOffered = emailLoginOffered(origin, transport)
+    val methods = loginMethods(origin, transport)
     var byEmail by remember { mutableStateOf(false) }
     // The remembered name belongs to the server in use, not to another one a link leads to.
     var username by remember { mutableStateOf(if (originOf(origin) == originOf(transport.currentOrigin)) storage.getSecret(LAST_USERNAME_KEY).orEmpty() else "") }
@@ -365,7 +366,18 @@ private fun SignInStep(
         }
     }
 
-    if (registering) {
+    if (!methods.password) { // T217: by email only, a new account too
+        if (!methods.email) {
+            NoSignIn()
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            return
+        }
+        Text(if (registering) "Create an account to join." else "Sign in to $origin to join.", style = MaterialTheme.typography.bodyMedium)
+        key(registering) {
+            EmailSignIn(origin, transport, next = next, newAccount = registering, onPassword = null, onSignedIn = onSignedIn)
+        }
+        TextButton(onClick = { registering = !registering }) { Text(if (registering) "Have an account? Sign in" else "New here? Create an account") }
+    } else if (registering) {
         Text("Create an account to join.", style = MaterialTheme.typography.bodyMedium)
         val canCreate = !busy && username.isNotBlank() && displayName.isNotBlank() && password.isNotBlank()
         val create = create@{
@@ -410,7 +422,7 @@ private fun SignInStep(
             TextButton(onClick = onCancel, enabled = !busy) { Text("Cancel") }
             Button(enabled = canSignIn, onClick = signIn) { Text(if (busy) "Signing in…" else "Sign in") }
         }
-        if (emailOffered) TextButton(onClick = { byEmail = true; error = null }, enabled = !busy) { Text("Email me a login link") }
+        if (methods.email) TextButton(onClick = { byEmail = true; error = null }, enabled = !busy) { Text("Email me a login link") }
         // A57: the newcomer branch — an invite's whole point is bringing in someone with no account yet.
         TextButton(onClick = { registering = true; error = null; password = "" }, enabled = !busy) {
             Text("New here? Create an account")

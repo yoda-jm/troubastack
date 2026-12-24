@@ -21,25 +21,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.troubastack.shared.join.EMAIL_RESEND_MS
 import com.troubastack.shared.join.EmailLoginOutcome
+import com.troubastack.shared.join.EmailRegisterOutcome
 import com.troubastack.shared.join.EmailRequest
+import com.troubastack.shared.join.LoginMethods
+import com.troubastack.shared.join.NewAccount
+import com.troubastack.shared.join.secondsUntilResend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** T213 — does [server] offer email login? False until it says so, so a server without it shows nothing new. A null
- *  [server] is not asked. */
+/** T213 — the ways of signing in to [server]. Passwords only until it answers, so a server without email login shows
+ *  nothing new. A null [server] is not asked. */
 @Composable
-internal fun emailLoginOffered(server: String?, transport: HttpTransport): Boolean {
-    var offeredBy by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(server) { if (server != null && transport.emailLoginOffered(server)) offeredBy = server }
-    return server != null && offeredBy == server
+internal fun loginMethods(server: String?, transport: HttpTransport): LoginMethods {
+    var answer by remember { mutableStateOf<Pair<String, LoginMethods>?>(null) }
+    LaunchedEffect(server) { if (server != null) answer = server to transport.loginMethods(server) }
+    return answer?.takeIf { it.first == server }?.second ?: LoginMethods()
 }
+
+/** T217 — a server that takes no password and cannot send emails. */
+@Composable
+internal fun NoSignIn() = Text(
+    "This server can't send emails right now, so nobody can sign in. Ask the person who runs it for a login link.",
+    style = MaterialTheme.typography.bodyMedium,
+)
 
 /**
  * T213 — sign in to [server] without a password: ask for the address, then for the code of the email (its link and QR
  * go through the join sheet). Used by Connect and by the join sheet's sign-in step. [next] is the in-app path to
  * return to, carried by the emailed link. [onScan] is null where there is no camera scanner: then only the code is offered.
+ * [onPassword] is null on a server that takes no password. With [newAccount] it asks for a username too, and the code
+ * creates the account (T217).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -48,40 +60,58 @@ internal fun EmailSignIn(
     transport: HttpTransport,
     next: String = "",
     onScan: (() -> Unit)? = null,
-    onPassword: () -> Unit,
+    newAccount: Boolean = false,
+    onPassword: (() -> Unit)?,
     onSignedIn: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    var username by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf<EmailRequest?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun ask(to: String) {
+    fun ask(to: String, account: NewAccount?) {
         busy = true; error = null
         scope.launch {
-            val r = transport.requestEmailLogin(server, to, next)
+            val r = if (account != null) transport.requestEmailRegister(server, account, to, next)
+                else transport.requestEmailLogin(server, to, next)?.let(EmailRegisterOutcome::Asked)
             busy = false
-            if (r == null) error = "Couldn't ask for the email. Check the address and your connection." else { sent = r; code = "" }
+            when (r) {
+                is EmailRegisterOutcome.Asked -> { sent = r.request; code = "" }
+                EmailRegisterOutcome.NameTaken -> error = "That name is taken — try another."
+                is EmailRegisterOutcome.TooSoon -> error = "An email was just sent to this address. Try again in ${r.seconds} s."
+                EmailRegisterOutcome.Busy -> error = "Too many accounts were asked for on this server. Try again in an hour."
+                is EmailRegisterOutcome.Failed, null -> error = "Couldn't ask for the email. Check the address and your connection."
+            }
         }
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val request = sent
         if (request == null) {
-            val canSend = !busy && email.isNotBlank()
-            val send = { ask(email.trim()) }
+            val canSend = !busy && email.isNotBlank() && (!newAccount || username.isNotBlank() && displayName.isNotBlank())
+            val send = { ask(email.trim(), if (newAccount) NewAccount(username.trim(), displayName.trim()) else null) }
+            if (newAccount) {
+                OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().submitOnEnter(canSend, send))
+                OutlinedTextField(displayName, { displayName = it }, label = { Text("Display name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().submitOnEnter(canSend, send))
+            }
             OutlinedTextField(
                 email, { email = it }, label = { Text("Email") }, singleLine = true, enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth().submitOnEnter(canSend, send),
             )
-            Text("It works with an address you have confirmed in your profile.", style = MaterialTheme.typography.bodySmall)
+            Text(
+                if (newAccount) "A code sent to this address creates the account." else "It works with an address you have confirmed in your profile.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (onPassword == null && !newAccount) NoAddressHelp()
             error?.let { ErrorLine(it) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onPassword, enabled = !busy) { Text("Use my password") }
-                Button(enabled = canSend, onClick = send) { Text(if (busy) "Sending…" else "Email me a login link") }
+                if (onPassword != null) TextButton(onClick = onPassword, enabled = !busy) { Text("Use my password") }
+                Button(enabled = canSend, onClick = send) { Text(if (busy) "Sending…" else if (newAccount) "Email me a code" else "Email me a login link") }
             }
         } else {
             val canSignIn = !busy && code.isNotBlank()
@@ -93,17 +123,24 @@ internal fun EmailSignIn(
                     when (r) {
                         is EmailLoginOutcome.SignedIn -> onSignedIn()
                         EmailLoginOutcome.Refused -> error = "This code is wrong or no longer valid. If it keeps failing, ask for a new email."
-                        is EmailLoginOutcome.Failed -> error = if (r.status == 0) "Couldn't reach the server." else "Couldn't sign in (${r.status})."
+                        is EmailLoginOutcome.Failed -> error = when {
+                            r.status == 0 -> "Couldn't reach the server."
+                            r.status == 409 && request.newAccount != null -> "That name or address was taken in the meantime. Go back and try another."
+                            else -> "Couldn't sign in (${r.status})."
+                        }
                     }
                 }
                 Unit
             }
+            val account = request.newAccount
             Text(
-                "If ${request.email} is confirmed on an account, an email is on its way. " +
+                if (account != null) "An email is on its way to ${request.email}. Type its code here to create the account @${account.username}. Check the spam folder too."
+                else "If ${request.email} is confirmed on an account, an email is on its way. " +
                     (if (onScan != null) "Type its code here, or scan its QR code. " else "Type its code here. ") +
                     "Check the spam folder too.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (onPassword == null && account == null) NoAddressHelp()
             OutlinedTextField(
                 code, { code = it }, label = { Text("Code from the email") }, singleLine = true, enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -112,15 +149,22 @@ internal fun EmailSignIn(
             error?.let { ErrorLine(it) }
             val wait = secondsUntilResend(request)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { sent = null; error = null }, enabled = !busy) { Text("Use another address") }
-                TextButton(onClick = { ask(request.email) }, enabled = !busy && wait == 0) { Text(if (wait > 0) "Send again in $wait s" else "Send again") }
-                if (onScan != null) TextButton(onClick = onScan, enabled = !busy) { Text("Scan the QR code") }
-                Button(enabled = canSignIn, onClick = signIn) { Text(if (busy) "Signing in…" else "Sign in") }
+                TextButton(onClick = { sent = null; error = null }, enabled = !busy) { Text(if (account != null) "Back" else "Use another address") }
+                TextButton(onClick = { ask(request.email, account) }, enabled = !busy && wait == 0) { Text(if (wait > 0) "Send again in $wait s" else "Send again") }
+                if (onScan != null && account == null) TextButton(onClick = onScan, enabled = !busy) { Text("Scan the QR code") }
+                Button(enabled = canSignIn, onClick = signIn) { Text(if (busy) "Signing in…" else if (account != null) "Create account" else "Sign in") }
             }
-            TextButton(onClick = onPassword, enabled = !busy) { Text("Use my password") }
+            if (onPassword != null) TextButton(onClick = onPassword, enabled = !busy) { Text("Use my password") }
         }
     }
 }
+
+/** On a server without passwords. Shown to everyone: only where it applies, it would tell whether an address has an account. */
+@Composable
+private fun NoAddressHelp() = Text(
+    "If you never confirmed one, ask the person who runs this server for a login link.",
+    style = MaterialTheme.typography.bodySmall,
+)
 
 @Composable
 private fun ErrorLine(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
@@ -128,7 +172,7 @@ private fun ErrorLine(text: String) = Text(text, style = MaterialTheme.typograph
 /** Counts down to the moment the server will send another email to this address. */
 @Composable
 private fun secondsUntilResend(request: EmailRequest): Int {
-    fun left() = ((request.sentAtMs + EMAIL_RESEND_MS - System.currentTimeMillis() + 999) / 1000).coerceIn(0, EMAIL_RESEND_MS / 1000).toInt()
+    fun left() = request.secondsUntilResend(System.currentTimeMillis())
     var seconds by remember(request) { mutableStateOf(left()) }
     LaunchedEffect(request) {
         while (left() > 0) { delay(500); seconds = left() }

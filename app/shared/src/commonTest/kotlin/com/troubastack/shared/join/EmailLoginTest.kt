@@ -19,6 +19,20 @@ class EmailLoginTest {
         assertNull(memory.recent("https://h", "ann@example.org", 2_000))
     }
 
+    @Test fun seconds_until_the_next_email() {
+        val r = EmailRequest("https://h", "ann@example.org", "id1", sentAtMs = 1_000)
+        assertEquals(60, r.secondsUntilResend(1_000))
+        assertEquals(1, r.secondsUntilResend(60_999))
+        assertEquals(0, r.secondsUntilResend(61_000))
+        assertEquals(60, r.secondsUntilResend(0), "the clock went back")
+    }
+
+    @Test fun register_refusals() {
+        assertEquals(EmailRegisterOutcome.NameTaken, emailRegisterRefusal(409))
+        assertEquals(EmailRegisterOutcome.Busy, emailRegisterRefusal(429))
+        assertEquals(EmailRegisterOutcome.Failed(404), emailRegisterRefusal(404))
+    }
+
     @Test fun link_preview() {
         assertEquals(EmailLinkPreview.Ready("ann"), emailLinkPreview(200, "ann"))
         assertEquals(EmailLinkPreview.Gone, emailLinkPreview(404, null))

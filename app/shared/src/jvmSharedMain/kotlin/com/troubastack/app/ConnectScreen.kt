@@ -98,14 +98,13 @@ private fun ConnectContent(
     // B06: servers advertising on this LAN. Tapping a row PREFILLS the URL only — no auto-connect,
     // no credential sent without the explicit Connect tap below (mDNS is unauthenticated).
     val discovered by discovery.servers().collectAsState(initial = emptyList())
-    val uriHandler = LocalUriHandler.current
     // A68: two mutually-exclusive journeys as tabs — 0 = Sign in (DEFAULT), 1 = Invite.
     var tab by remember { mutableStateOf(0) }
     // T213: the server to ask about email login. Only one the person has settled on: the saved one, a tapped one, or a
     // typed one once they leave the field. Never the platform's starting address, never a half-typed host.
     var settledUrl by remember { mutableStateOf(storage.getSecret(CORE_URL_KEY)?.takeIf { it.isNotBlank() }) }
     var urlTyped by remember { mutableStateOf(false) }
-    val emailOffered = emailLoginOffered(settledUrl?.takeIf { it == serverUrl && normalizeOrigin(it) != null }, transport)
+    val methods = loginMethods(settledUrl?.takeIf { it == serverUrl && normalizeOrigin(it) != null }, transport)
     var byEmail by remember { mutableStateOf(false) }
 
     Column(
@@ -208,8 +207,13 @@ private fun ConnectContent(
                 serverUrl, { serverUrl = it; urlTyped = true }, label = { Text("Server URL") }, singleLine = true, enabled = !busy,
                 modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused && urlTyped) settledUrl = serverUrl }.submitOnEnter(canConnect, connect),
             )
-            if (byEmail && emailOffered) {
-                EmailSignIn(serverUrl, transport, onScan = onScan, onPassword = { byEmail = false }, onSignedIn = onDone)
+            if (methods.email && (byEmail || !methods.password)) {
+                EmailSignIn(serverUrl, transport, onScan = onScan, onPassword = if (methods.password) ({ byEmail = false }) else null, onSignedIn = onDone)
+                if (!methods.password) CreateAccountLink(serverUrl, busy)
+                return@Column
+            }
+            if (!methods.password) {
+                NoSignIn()
                 return@Column
             }
             OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth().submitOnEnter(canConnect, connect))
@@ -223,27 +227,33 @@ private fun ConnectContent(
                 TextButton(onClick = onDone, enabled = !busy) { Text("Cancel") }
                 Button(enabled = canConnect, onClick = connect) { Text(if (busy) "Connecting…" else "Connect") }
             }
-            if (emailOffered) {
+            if (methods.email) {
                 TextButton(enabled = !busy, onClick = { byEmail = true; error = null }) { Text("Email me a login link") }
             }
-            // A68: the app can create neither an account nor a band (an in-app bare account would land on a
-            // Home with no band, no way forward). Registration lives in Studio, and every invite-made account
-            // arrives already attached to a band. So send a newcomer to <serverUrl>/register in the browser
-            // (LocalUriHandler — the mechanism BRAND11 §2 shares). It depends on the URL: /register on
-            // nothing is nothing, so disable it (with a reason) until a server URL is present.
-            val registerUrl = registerUrlFor(serverUrl)
-            TextButton(
-                enabled = !busy && registerUrl != null,
-                onClick = { registerUrl?.let(uriHandler::openUri) },
-            ) { Text("Create an account in your browser ↗") }
-            if (registerUrl == null) {
-                Text(
-                    "Enter your band's server URL above to create an account.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            CreateAccountLink(serverUrl, busy)
         }
+    }
+}
+
+/** A68: the app can create neither an account nor a band (an in-app bare account would land on a
+ *  Home with no band, no way forward). Registration lives in Studio, and every invite-made account
+ *  arrives already attached to a band. So send a newcomer to <serverUrl>/register in the browser
+ *  (LocalUriHandler — the mechanism BRAND11 §2 shares). It depends on the URL: /register on
+ *  nothing is nothing, so disable it (with a reason) until a server URL is present. */
+@Composable
+private fun CreateAccountLink(serverUrl: String, busy: Boolean) {
+    val uriHandler = LocalUriHandler.current
+    val registerUrl = registerUrlFor(serverUrl)
+    TextButton(
+        enabled = !busy && registerUrl != null,
+        onClick = { registerUrl?.let(uriHandler::openUri) },
+    ) { Text("Create an account in your browser ↗") }
+    if (registerUrl == null) {
+        Text(
+            "Enter your band's server URL above to create an account.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

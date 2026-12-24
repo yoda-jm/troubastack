@@ -5,8 +5,16 @@ package com.troubastack.shared.join
 /** The server sends one email a minute to an address; asked sooner, it answers as usual and sends nothing. */
 const val EMAIL_RESEND_MS: Long = 60_000
 
-/** An email that was asked for. Its code works only together with [requestId]. */
-data class EmailRequest(val server: String, val email: String, val requestId: String, val sentAtMs: Long)
+/** T216 — the ways of signing in a server takes. An older server does not say: passwords only. */
+data class LoginMethods(val password: Boolean = true, val email: Boolean = false)
+
+/** T217 — the account that typing the emailed code will create. */
+data class NewAccount(val username: String, val displayName: String)
+
+/** An email that was asked for. Its code works only together with [requestId], and creates [newAccount] first if set. */
+data class EmailRequest(
+    val server: String, val email: String, val requestId: String, val sentAtMs: Long, val newAccount: NewAccount? = null,
+)
 
 /**
  * Keeps the last request for as long as the app runs. Asked again for the same address within the minute, the server
@@ -23,6 +31,33 @@ class EmailRequestMemory {
     /** Once signed in, whichever way. */
     fun clear() { last = null }
 }
+
+/** `POST /api/auth/email/register` */
+sealed interface EmailRegisterOutcome {
+    data class Asked(val request: EmailRequest) : EmailRegisterOutcome
+
+    /** 409 — the username is taken. */
+    data object NameTaken : EmailRegisterOutcome
+
+    /** The server would silently send nothing: the last email to this address, for another request, is too recent. */
+    data class TooSoon(val seconds: Int) : EmailRegisterOutcome
+
+    /** 429 — too many registrations on this server in the last hour. */
+    data object Busy : EmailRegisterOutcome
+
+    /** Anything else; 0 is a network failure. */
+    data class Failed(val status: Int) : EmailRegisterOutcome
+}
+
+fun emailRegisterRefusal(status: Int): EmailRegisterOutcome = when (status) {
+    409 -> EmailRegisterOutcome.NameTaken
+    429 -> EmailRegisterOutcome.Busy
+    else -> EmailRegisterOutcome.Failed(status)
+}
+
+/** Whole seconds until the server will send another email to this address. */
+fun EmailRequest.secondsUntilResend(nowMs: Long): Int =
+    ((sentAtMs + EMAIL_RESEND_MS - nowMs + 999) / 1000).coerceIn(0, EMAIL_RESEND_MS / 1000).toInt()
 
 /** `GET /api/auth/email/link/{token}` — whose account the link opens. Looking does not use it up. */
 sealed interface EmailLinkPreview {

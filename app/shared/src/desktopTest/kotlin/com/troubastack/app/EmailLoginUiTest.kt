@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
 import com.troubastack.shared.seams.PlainCodec
 import com.troubastack.shared.seams.SESSION_COOKIE_KEY
@@ -32,6 +33,8 @@ class EmailLoginUiTest {
         val origin = "http://127.0.0.1:${socket.localPort}"
         val calls = CopyOnWriteArrayList<String>()
         @Volatile var offered = true
+        @Volatile var passwords = true
+        @Volatile var registered = ""
         @Volatile var linkGone = false
         @Volatile var next = ""
 
@@ -40,8 +43,10 @@ class EmailLoginUiTest {
             val who = """{"user":{"id":"u","username":"ann"},"emailVerified":true,"next":"$next"}"""
             return when {
                 line == "GET /api/version" -> Triple(200, "", """{"product":"troubastack","apiVersion":1,"version":"x"}""")
-                line == "GET /api/auth/methods" -> Triple(200, "", """{"password":true,"email":$offered}""")
+                line == "GET /api/auth/methods" -> Triple(200, "", """{"password":$passwords,"email":$offered}""")
                 line == "POST /api/auth/login" -> if ("right" in body) Triple(200, session, who) else Triple(401, "", "{}")
+                line == "POST /api/auth/email/register" ->
+                    if ("taken" in body) Triple(409, "", "{}") else { registered = body; Triple(202, "", """{"requestId":"r1","expiresInSeconds":900}""") }
                 line == "POST /api/auth/email/request" -> Triple(202, "", """{"requestId":"r1","expiresInSeconds":900}""")
                 line.startsWith("POST /api/auth/email/") && type != "application/json" -> Triple(415, "", """{"error":"x"}""")
                 line == "POST /api/auth/email/verify" ->
@@ -197,5 +202,59 @@ class EmailLoginUiTest {
         storage.putSecret("coreUrl", core.origin); storage.putSecret(SESSION_ORIGIN_KEY, core.origin)
         setContent { JoinDialog("${core.origin}/login-email/tok", storage, transport, onClose = {}, onJoined = {}) }
         waitFor("This login link has expired or was already used.")
+    }
+
+    @Test
+    fun connect_toAServerWithoutPasswords_startsWithTheEmail() = runComposeUiTest {
+        core.passwords = false
+        storage.putSecret("coreUrl", core.origin)
+        var closed = 0
+        setContent { ConnectDialog(storage, transport, onClose = { closed++ }) }
+        waitFor("Email me a login link")
+        onNodeWithText("Password").assertDoesNotExist()
+        onNodeWithText("Use my password").assertDoesNotExist()
+        onNodeWithText("Create an account in your browser ↗").assertExists()
+        onNodeWithText("ask the person who runs this server", substring = true).assertExists()
+        type("Email", "ann@example.org"); press("Email me a login link")
+        waitFor("Code from the email")
+        onNodeWithText("ask the person who runs this server", substring = true).assertExists()
+        onNodeWithText("Use my password").assertDoesNotExist()
+        type("Code from the email", "1234 5678"); press("Sign in")
+        waitUntil(timeoutMillis = 10_000) { closed == 1 }
+        assertEquals("trouba_session=new", storage.getSecret(SESSION_COOKIE_KEY))
+    }
+
+    @Test
+    fun anInvitedNewcomer_registersByEmail_andGoesOnWithTheInvite() = runComposeUiTest {
+        core.passwords = false
+        storage.putSecret("coreUrl", core.origin); storage.putSecret(SESSION_ORIGIN_KEY, core.origin)
+        setContent { JoinDialog("${core.origin}/join/inv", storage, transport, onClose = {}, onJoined = {}) }
+        waitFor("Email me a login link")
+        onNodeWithText("Password").assertDoesNotExist()
+        press("New here? Create an account")
+        type("Username", "taken"); type("Display name", "Ann"); type("Email", "ann@example.org"); press("Email me a code")
+        waitFor("That name is taken")
+        onNode(hasSetTextAction() and hasText("Username")).performTextReplacement("ann")
+        press("Email me a code")
+        waitFor("to create the account @ann")
+        assertTrue(""""username":"ann","displayName":"Ann","email":"ann@example.org","next":"/join/inv"""" in core.registered, core.registered)
+        // Another name for the same address within the minute: the server would send nothing, and the code be useless.
+        press("Back")
+        onNode(hasSetTextAction() and hasText("Username")).performTextReplacement("anna"); press("Email me a code")
+        waitFor("An email was just sent to this address.")
+        onNode(hasSetTextAction() and hasText("Username")).performTextReplacement("ann"); press("Email me a code")
+        waitFor("to create the account @ann")
+        assertEquals(2, core.calls.count { it == "POST /api/auth/email/register" })
+        type("Code from the email", "1234 5678"); press("Create account")
+        waitFor("The Band")
+    }
+
+    @Test
+    fun aServerWithNeitherPasswordsNorEmails_saysSo() = runComposeUiTest {
+        core.passwords = false; core.offered = false
+        storage.putSecret("coreUrl", core.origin)
+        setContent { ConnectDialog(storage, transport, onClose = {}) }
+        waitFor("nobody can sign in")
+        onNodeWithText("Password").assertDoesNotExist()
     }
 }
