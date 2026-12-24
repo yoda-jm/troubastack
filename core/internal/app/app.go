@@ -150,6 +150,10 @@ type Session struct {
 	Token     string    `json:"-"`
 	UserID    string    `json:"userId"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Device and LastSeenAt feed the list of logged-in devices (T214, devices.go). Both are empty on a
+	// session opened before it, until that session is used again.
+	Device     string    `json:"device,omitempty"`
+	LastSeenAt time.Time `json:"lastSeenAt,omitzero"`
 }
 
 // PasswordReset is a one-time, admin-issued credential-recovery grant (T21). The
@@ -592,9 +596,14 @@ type Repo interface {
 	CreateSession(s Session) error
 	GetSession(token string) (Session, error)
 	DeleteSession(token string) error
+	// SessionsForUser lists userID's sessions, in no order, each with its Token (the hash) filled in.
+	SessionsForUser(userID string) ([]Session, error)
+	// UpdateSession replaces a session that still exists. ErrNotFound otherwise: it must never bring back
+	// one that was just disconnected.
+	UpdateSession(s Session) error
 	// DeleteSessionsForUser invalidates every session belonging to userID (used
 	// when a password reset is consumed). Deleting zero sessions is not an error.
-	DeleteSessionsForUser(userID string) error
+	DeleteSessionsForUser(userID, keepToken string) error
 
 	// Password resets (T21) — keyed by the token's SHA-256 hash, never the token.
 	CreatePasswordReset(pr PasswordReset) error

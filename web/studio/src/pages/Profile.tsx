@@ -9,6 +9,7 @@ import QRCode from "qrcode";
 import { ApiError, api, type AvatarKind } from "../api";
 import { useAuth } from "../auth";
 import { ConfirmEmailCode } from "../components/ConfirmEmailCode";
+import { Devices } from "../components/Devices";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { Avatar } from "../components/Avatar";
 
@@ -31,6 +32,7 @@ export function Profile() {
       {user.email && user.emailVerified !== undefined && (
         <EmailAccess key={user.email} email={user.email} confirmed={user.emailVerified} onConfirmed={refresh} />
       )}
+      <Devices />
       <ChangePassword />
       <PersonalQR username={user.username} />
     </div>

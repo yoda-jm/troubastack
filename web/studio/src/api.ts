@@ -22,6 +22,10 @@ export type User = {
 /** An emailed code waiting to be typed. */
 export type EmailRequest = { requestId: string; expiresInSeconds: number };
 
+/** One logged-in session of the caller (T214). `device` is empty, and `lastSeenAt` absent, on a session opened before
+ *  T214 and not used since. */
+export type Device = { id: string; device: string; createdAt: string; lastSeenAt?: string; current: boolean };
+
 type SelfBody = { user: User; emailVerified?: boolean };
 const self = (r: SelfBody): User => ({ ...r.user, emailVerified: r.emailVerified });
 
@@ -600,6 +604,12 @@ export const api = {
   logout: () => request<void>("POST", "/api/auth/logout"),
 
   me: () => request<SelfBody>("GET", "/api/me").then(self),
+
+  listDevices: () => request<{ devices: Device[] }>("GET", "/api/me/devices").then((r) => r.devices),
+
+  disconnectDevice: (id: string) => request<void>("DELETE", `/api/me/devices/${encodeURIComponent(id)}`),
+
+  disconnectOtherDevices: () => request<void>("DELETE", "/api/me/devices"),
 
   updateProfile: (patch: { displayName?: string; email?: string; avatarKind?: AvatarKind }) =>
     request<SelfBody>("PATCH", "/api/me", patch).then(self),

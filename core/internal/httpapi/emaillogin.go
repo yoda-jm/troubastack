@@ -51,7 +51,7 @@ func (a *WebAPI) verifyEmailLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.finishEmailLogin(w)(a.svc.LoginWithEmailCode(in.RequestID, in.Code))
+	a.finishEmailLogin(w, r)(a.svc.LoginWithEmailCode(in.RequestID, in.Code))
 }
 
 // previewEmailLink names the account a login link opens. It never consumes the link: mail scanners GET it.
@@ -69,7 +69,7 @@ func (a *WebAPI) useEmailLink(w http.ResponseWriter, r *http.Request) {
 	if !a.requireJSON(w, r) {
 		return
 	}
-	a.finishEmailLogin(w)(a.svc.LoginWithEmailLink(r.PathValue("token")))
+	a.finishEmailLogin(w, r)(a.svc.LoginWithEmailLink(r.PathValue("token")))
 }
 
 // requireJSON guards the two calls that open a session without a password. Another site's form can post here
@@ -83,13 +83,13 @@ func (a *WebAPI) requireJSON(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (a *WebAPI) finishEmailLogin(w http.ResponseWriter) func(app.User, string, string, error) {
+func (a *WebAPI) finishEmailLogin(w http.ResponseWriter, r *http.Request) func(app.User, string, string, error) {
 	return func(u app.User, token, next string, err error) {
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		a.setSession(w, token)
+		a.setSession(w, r, token)
 		body := a.meBody(u)
 		body["next"] = next
 		writeJSON(w, http.StatusOK, body)

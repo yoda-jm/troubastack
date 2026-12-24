@@ -335,11 +335,34 @@ func (r *Repo) DeleteSession(token string) error {
 	return r.flush()
 }
 
-func (r *Repo) DeleteSessionsForUser(userID string) error {
+func (r *Repo) SessionsForUser(userID string) ([]app.Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []app.Session
+	for token, s := range r.d.Sessions {
+		if s.UserID == userID {
+			s.Token = token
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (r *Repo) UpdateSession(s app.Session) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.d.Sessions[s.Token]; !ok {
+		return app.ErrNotFound
+	}
+	r.d.Sessions[s.Token] = s
+	return r.flush()
+}
+
+func (r *Repo) DeleteSessionsForUser(userID, keepToken string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for token, s := range r.d.Sessions {
-		if s.UserID == userID {
+		if s.UserID == userID && token != keepToken {
 			delete(r.d.Sessions, token)
 		}
 	}

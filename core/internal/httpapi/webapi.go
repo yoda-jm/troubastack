@@ -65,6 +65,9 @@ func (a *WebAPI) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/me/password", a.auth(a.changePassword))
 	mux.HandleFunc("POST /api/me/email/confirm-request", a.auth(a.requestEmailConfirm))
 	mux.HandleFunc("POST /api/me/email/confirm", a.auth(a.confirmEmail))
+	mux.HandleFunc("GET /api/me/devices", a.auth(a.listDevices))
+	mux.HandleFunc("DELETE /api/me/devices", a.auth(a.disconnectOtherDevices))
+	mux.HandleFunc("DELETE /api/me/devices/{id}", a.auth(a.disconnectDevice))
 	mux.HandleFunc("GET /api/bands", a.auth(a.listBands))
 	mux.HandleFunc("POST /api/bands", a.auth(a.createBand))
 	mux.HandleFunc("GET /api/bands/{bandId}", a.auth(a.getBand))
@@ -175,6 +178,7 @@ func (a *WebAPI) auth(h authedHandler) http.HandlerFunc {
 			writeErr(w, app.ErrUnauthorized)
 			return
 		}
+		a.noteDevice(r, c.Value)
 		h(w, r, u)
 	}
 }
@@ -218,12 +222,13 @@ func (a *WebAPI) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	a.setSession(w, token)
+	a.setSession(w, r, token)
 	writeJSON(w, http.StatusOK, a.meBody(u))
 }
 
 // setSession hands the browser its session — the same cookie whichever way the person logged in.
-func (a *WebAPI) setSession(w http.ResponseWriter, token string) {
+func (a *WebAPI) setSession(w http.ResponseWriter, r *http.Request, token string) {
+	a.noteDevice(r, token)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,

@@ -181,7 +181,9 @@ type conn struct {
 	// role is the author's band role ("admin"|"conductor"|"member"), resolved at
 	// upgrade time. It gates the conductor zone (#3) and layer-access changes (#4).
 	role string
-	send chan []byte
+	// token is the session this socket was opened with, checked again while it stays open (sessionOver).
+	token string
+	send  chan []byte
 	// sendClosed guards close(send) so it happens EXACTLY once. Both closers — broadcast dropping a slow
 	// consumer, and unregister tearing a conn down — close under r.mu, so a close never races a send; the
 	// CAS additionally makes the two closers idempotent with respect to each other (whichever wins the
@@ -241,6 +243,7 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, token, bandID, songI
 		songID:   engineSongID,
 		authorID: userID,
 		role:     role,
+		token:    token,
 		send:     make(chan []byte, sendBuffer),
 	}
 	h.register(c)
@@ -311,6 +314,9 @@ func (c *conn) readPump() {
 		if in.Type != "mutation" {
 			continue
 		}
+		if c.sessionOver() {
+			return
+		}
 		c.handleMutation(in.Mutation)
 	}
 }
@@ -335,12 +341,22 @@ func (c *conn) writePump() {
 				return
 			}
 		case <-ticker.C:
+			if c.sessionOver() {
+				return
+			}
 			_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.ws.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}
 		}
 	}
+}
+
+// sessionOver reports whether the session was ended after the upgrade: logged out, or disconnected from another
+// device (T214). Checked before every edit, and at every ping for a socket that only reads.
+func (c *conn) sessionOver() bool {
+	_, err := c.hub.auth.UserForToken(c.token)
+	return err != nil
 }
 
 // sendTo queues a frame to this single connection (used for rejects). A full buffer

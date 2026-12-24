@@ -352,7 +352,7 @@ func (s *Service) ConsumePasswordReset(token, newPassword string) error {
 	// Single-use: burn the token so it can't be replayed.
 	_ = s.repo.DeletePasswordReset(pr.TokenHash)
 	// Invalidate every existing session for this user.
-	return s.repo.DeleteSessionsForUser(u.ID)
+	return s.repo.DeleteSessionsForUser(u.ID, "")
 }
 
 // lookupLiveReset resolves a plaintext token to a non-expired PasswordReset.

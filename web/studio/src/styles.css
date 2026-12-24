@@ -245,6 +245,15 @@ input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
 .open-in-app .button:hover { border-color: var(--brand); text-decoration: none; }
 .open-in-app p { margin: .5rem 0 0; font-size: .85rem; }
 .email-code-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+/* T214: the logged-in devices of the profile. */
+.devices > p { margin: 0; }
+.devices ul { list-style: none; margin: .5rem 0; padding: 0; }
+.devices li { display: flex; align-items: center; gap: .8rem; padding: .55rem 0; border-top: 1px solid var(--border); }
+.devices li:first-child { border-top: none; }
+.devices li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.devices li p { margin: 0; font-size: .85rem; }
+.devices li button { flex: none; }
+.devices-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .auth-page > p { text-align: center; color: var(--muted); }
 /* BRAND11: the "About TroubaStudio" link — tertiary to the login/register toggle above it, so a touch
    smaller and set apart. Signed-out visitors' only route to the project page. */
