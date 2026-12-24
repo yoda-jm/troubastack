@@ -26,8 +26,15 @@ func TestEmailLoginNeedsTheSwitchAndAUsableSMTP(t *testing.T) {
 		cfg.Auth.EmailLogin, cfg.SMTP.Host, cfg.SMTP.From = c.on, c.host, c.from
 		svc := app.NewService(memrepo.New())
 		wireEmailLogin(cfg, svc)
-		if got := svc.EmailLoginEnabled(); got != c.want {
-			t.Errorf("%s: enabled = %v, want %v", c.name, got, c.want)
+		if got := svc.EmailLoginEnabled(); got != c.want || svc.PasswordsOff() {
+			t.Errorf("%s: enabled = %v, want %v, passwords off = %v", c.name, got, c.want, svc.PasswordsOff())
+		}
+		// T216: a mail setup that does not work must not bring passwords back.
+		cfg.Auth.PasswordLogin = false
+		svc = app.NewService(memrepo.New())
+		wireEmailLogin(cfg, svc)
+		if got := svc.EmailLoginEnabled(); got != c.want || !svc.PasswordsOff() {
+			t.Errorf("%s, no passwords: enabled = %v, want %v, passwords off = %v", c.name, got, c.want, svc.PasswordsOff())
 		}
 	}
 }

@@ -46,6 +46,7 @@ func TestDefault(t *testing.T) {
 		"TROUBA_RENDER_CACHE":    "",
 		"TROUBA_DIE_WITH_PARENT": "false",
 		"TROUBA_EMAIL_LOGIN":     "false",
+		"TROUBA_PASSWORD_LOGIN":  "true",
 		"TROUBA_SMTP_HOST":       "",
 		"TROUBA_SMTP_PORT":       "587",
 		"TROUBA_SMTP_FROM":       "",

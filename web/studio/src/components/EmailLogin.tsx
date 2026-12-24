@@ -10,9 +10,9 @@ import { ErrorBanner } from "./ErrorBanner";
 /**
  * EmailLogin is the login page's second way in (T213): ask for the address, then for the code of the email. Its link
  * does the same on /login-email/. The server never says whether the address is known or confirmed, so this must not
- * claim that an email was sent.
+ * claim that an email was sent. Without `onPassword` it is the only way in (T216).
  */
-export function EmailLogin({ next, onPassword }: { next: string; onPassword: () => void }) {
+export function EmailLogin({ next, onPassword }: { next: string; onPassword?: () => void }) {
   const { refresh } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -67,7 +67,9 @@ export function EmailLogin({ next, onPassword }: { next: string; onPassword: () 
                 required
               />
             </label>
-            <p className="muted">It works with an address you have confirmed in your profile.</p>
+            <p className="muted">{onPassword
+                ? "It works with an address you have confirmed in your profile."
+                : "It works with the address of your account."}</p>
             <button type="submit" data-testid="email-login-send" disabled={busy}>
               {busy ? "Sending…" : "Email me a login link"}
             </button>
@@ -96,9 +98,11 @@ export function EmailLogin({ next, onPassword }: { next: string; onPassword: () 
           </>
         )}
       </div>
-      <button type="button" data-testid="password-login" onClick={onPassword}>
-        Log in with my password
-      </button>
+      {onPassword && (
+        <button type="button" data-testid="password-login" onClick={onPassword}>
+          Log in with my password
+        </button>
+      )}
     </>
   );
 }

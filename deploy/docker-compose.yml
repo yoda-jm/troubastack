@@ -17,11 +17,12 @@ services:
       TROUBA_SECURE_COOKIES: "true"
       # No LAN mDNS advertising inside a container.
       TROUBA_NO_MDNS: "1"
-      # The site's address, so operator commands (reset-password) print a full link.
+      # The site's address, so operator commands (reset-password, login-link) print a full link.
       TROUBA_PUBLIC_URL: https://${DOMAIN:?set DOMAIN in deploy/.env}
       # Email login (optional, off unless set in deploy/.env — see README "Log in by email").
       # An empty value counts as unset, so the server keeps its defaults.
       TROUBA_EMAIL_LOGIN: ${TROUBA_EMAIL_LOGIN:-}
+      TROUBA_PASSWORD_LOGIN: ${TROUBA_PASSWORD_LOGIN:-}
       TROUBA_SMTP_HOST: ${TROUBA_SMTP_HOST:-}
       TROUBA_SMTP_PORT: ${TROUBA_SMTP_PORT:-}
       TROUBA_SMTP_FROM: ${TROUBA_SMTP_FROM:-}

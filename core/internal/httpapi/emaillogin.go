@@ -14,16 +14,18 @@ import (
 // authMethods (public) tells a client which ways of logging in to offer. A client that gets a 404 here is
 // talking to a server from before T213: password only.
 func (a *WebAPI) authMethods(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"password": true, "email": a.svc.EmailLoginEnabled()})
+	writeJSON(w, http.StatusOK, map[string]bool{"password": !a.svc.PasswordsOff(), "email": a.svc.EmailLoginEnabled()})
 }
 
-// meBody is the caller's own account, as every login and /api/me answer it. emailVerified and hasPassword appear only when the server offers email login, so an
+// meBody is the caller's own account, as every login and /api/me answer it. emailVerified and hasPassword appear only when the server offers email login (hasPassword also when it takes no password), so an
 // instance without it answers exactly as before.
 func (a *WebAPI) meBody(u app.User) map[string]any {
 	body := map[string]any{"user": u.Public()}
 	if a.svc.EmailLoginEnabled() {
 		body["emailVerified"] = u.EmailVerified()
-		body["hasPassword"] = u.PasswordHash != "" // T215: an account made by email has none to change
+	}
+	if a.svc.EmailLoginEnabled() || a.svc.PasswordsOff() { // no password to change: T215, T216
+		body["hasPassword"] = u.PasswordHash != "" && !a.svc.PasswordsOff()
 	}
 	return body
 }
@@ -94,10 +96,9 @@ func (a *WebAPI) useEmailLink(w http.ResponseWriter, r *http.Request) {
 }
 
 // requireJSON guards the two calls that open a session without a password. Another site's form can post here
-// but cannot send this content type, so it cannot log a visitor in to an account of its choosing. With the
-// feature off the call goes through, to get the usual 404.
+// but cannot send this content type, so it cannot log a visitor in to an account of its choosing.
 func (a *WebAPI) requireJSON(w http.ResponseWriter, r *http.Request) bool {
-	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct == "application/json" || !a.svc.EmailLoginEnabled() {
+	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct == "application/json" {
 		return true
 	}
 	writeErr(w, fmt.Errorf("%w: send application/json", app.ErrUnsupportedMedia))

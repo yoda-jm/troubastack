@@ -164,7 +164,7 @@ func (m *Mailer) SendEmailChanged(to, username string) error {
 	return m.send(to, "Your email address was changed on "+m.site, content{
 		Site: m.site, Title: "Your email address was changed",
 		Intro: "The account @" + username + " on " + m.site + " no longer uses this address, so it can no longer log in with it.",
-		Outro: "If this was not you, ask a band admin for a password reset link.",
+		Outro: "If this was not you, ask a band admin, or whoever runs this server, for help.",
 	}, nil)
 }
 

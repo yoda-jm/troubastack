@@ -19,8 +19,17 @@ func mailerConfig(cfg config.Config) mailer.Config {
 }
 
 // wireEmailLogin turns email login on when the operator asked for it and [smtp] is usable. An unusable one
-// warns and leaves it off rather than stopping the server: the band keeps its password login.
+// warns and leaves it off rather than stopping the server. auth.password_login = false holds even then (T216):
+// a broken [smtp] must not bring passwords back.
 func wireEmailLogin(cfg config.Config, svc *app.Service) {
+	if !cfg.Auth.PasswordLogin {
+		svc.WithoutPasswords()
+		defer func() {
+			if !svc.EmailLoginEnabled() {
+				log.Printf("troubacore: WARNING: this server takes no password (auth.password_login) and offers no email login, so nobody new can log in. Devices already logged in stay so; `troubacore login-link <username>` lets someone in")
+			}
+		}()
+	}
 	if !cfg.Auth.EmailLogin {
 		return
 	}

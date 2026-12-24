@@ -159,6 +159,9 @@ func (s *Service) LoginWithEmailCode(requestID, code string) (User, string, stri
 // EmailLinkTarget names the account a login link would open, without consuming it — so a mail scanner that
 // visits the link does not burn it, and the person sees whose account it is.
 func (s *Service) EmailLinkTarget(token string) (User, error) {
+	if u, _, err := s.loginGrant(token); err == nil {
+		return u, nil
+	}
 	if s.email == nil {
 		return User{}, ErrNotFound
 	}
@@ -169,8 +172,11 @@ func (s *Service) EmailLinkTarget(token string) (User, error) {
 	return s.emailRequestUser(req)
 }
 
-// LoginWithEmailLink consumes a login link.
+// LoginWithEmailLink consumes a login link: an emailed one, or the operator's (loginlink.go).
 func (s *Service) LoginWithEmailLink(token string) (User, string, string, error) {
+	if u, grant, err := s.loginGrant(token); err == nil {
+		return s.useLoginGrant(u, grant)
+	}
 	if s.email == nil {
 		return User{}, "", "", ErrNotFound
 	}

@@ -47,7 +47,10 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "reset-password":
-			runResetPassword(os.Args[2:])
+			runIssue("reset-password", os.Args[2:])
+			return
+		case "login-link":
+			runIssue("login-link", os.Args[2:])
 			return
 		case "gc":
 			runGC(os.Args[2:])
@@ -105,7 +108,7 @@ func main() {
 	// they never write behind its back. Only the lock holder serves it; best-effort, never fatal.
 	if cfg.Storage.AppStore == "file" {
 		if err := serveAdminSocket(cfg.Storage.DataDir, svc); err != nil {
-			log.Printf("troubacore: %v — reset-password will need the server stopped", err)
+			log.Printf("troubacore: %v — reset-password and login-link will need the server stopped", err)
 		}
 	}
 	// Song-file bytes live in a content-addressed blob store. The file backend
@@ -182,7 +185,7 @@ func loadConfig() config.Config {
 			"TroubaCore %s — the TroubaStack server\nhttps://yoda-jm.github.io/troubastack/\n\n"+
 				"Usage: troubacore [flags]\n"+
 				"  Server config is via troubacore.ini and TROUBA_* env (run --print-default-config to see\n"+
-				"  every knob). Operator subcommands: reset-password, gc, purge-render-cache, repair-blobs,\n"+
+				"  every knob). Operator subcommands: reset-password, login-link, gc, purge-render-cache, repair-blobs,\n"+
 				"  test-email.\n\n"+
 				"Flags:\n",
 			buildinfo.Version())
@@ -207,7 +210,7 @@ func loadConfig() config.Config {
 	return cfg
 }
 
-// runResetPassword is the server operator's out-of-band recovery tool (T21): it
+// runIssue is the server operator's out-of-band recovery tool (T21): it
 // mints a one-time reset link for a user by username and prints the relative
 // path to hand over. This is the ONLY way to reset a password with no band
 // admin available — it covers the "the only admin forgot their password"
@@ -218,9 +221,11 @@ func loadConfig() config.Config {
 // the server is running (it holds the data dir's lock), the command asks IT to
 // mint the token over the admin socket — one command, no downtime; when it is
 // stopped, the command writes directly, holding the lock meanwhile.
-func runResetPassword(args []string) {
+//
+// login-link (T216) works the same way. It opens the account without a password, and without sending an email.
+func runIssue(command string, args []string) {
 	if len(args) != 1 || args[0] == "" {
-		log.Fatalf("usage: troubacore reset-password <username>")
+		log.Fatalf("usage: troubacore %s <username>", command)
 	}
 	// Resolve config so we open the SAME app repo the server uses (backend + data
 	// dir), honoring the file + env; this subcommand takes no flags of its own.
@@ -232,15 +237,15 @@ func runResetPassword(args []string) {
 		lock, err := filerepo.LockDir(cfg.Storage.DataDir)
 		if errors.Is(err, filerepo.ErrLocked) {
 			// The server is running: ask it.
-			r, err := requestResetViaSocket(cfg.Storage.DataDir, args[0])
+			r, err := requestViaSocket(cfg.Storage.DataDir, command, args[0])
 			if errors.Is(err, errNoAdminSocket) {
 				log.Fatalf("troubacore: the server running on %s does not answer on its admin socket (an older version?).\n"+
 					"Stop it, run this command again, then start it.", cfg.Storage.DataDir)
 			}
 			if err != nil {
-				log.Fatalf("troubacore: reset-password %q: %v", args[0], err)
+				log.Fatalf("troubacore: %s %q: %v", command, args[0], err)
 			}
-			printReset(cfg.Server.PublicURL, r.DisplayName, r.Username, r.Token)
+			printIssued(command, cfg.Server.PublicURL, r.DisplayName, r.Username, r.Token)
 			return
 		}
 		if err != nil {
@@ -253,27 +258,38 @@ func runResetPassword(args []string) {
 		log.Fatalf("troubacore: open app repo: %v", err)
 	}
 	svc := app.NewService(appRepo)
-	u, token, err := svc.IssuePasswordResetForUser(args[0])
-	if err != nil {
-		log.Fatalf("troubacore: reset-password %q: %v", args[0], err)
+	if !cfg.Auth.PasswordLogin {
+		svc.WithoutPasswords()
 	}
-	printReset(cfg.Server.PublicURL, u.DisplayName, u.Username, token)
+	issue := svc.IssuePasswordResetForUser
+	if command == "login-link" {
+		issue = svc.IssueLoginLink
+	}
+	u, token, err := issue(args[0])
+	if err != nil {
+		log.Fatalf("troubacore: %s %q: %v", command, args[0], err)
+	}
+	printIssued(command, cfg.Server.PublicURL, u.DisplayName, u.Username, token)
 }
 
-func printReset(publicURL, displayName, username, token string) {
-	fmt.Printf("Password reset issued for %s (@%s).\n", displayName, username)
+func printIssued(command, publicURL, displayName, username, token string) {
+	what, path := "Password reset", "/reset-password/"+token
+	if command == "login-link" {
+		what, path = "Login link", "/login-email/"+token
+	}
+	fmt.Printf("%s issued for %s (@%s).\n", what, displayName, username)
 	fmt.Println("Hand this one-time link to them — valid 24h, single use:")
-	fmt.Printf("  %s\n", resetLink(publicURL, token))
+	fmt.Printf("  %s\n", publicLink(publicURL, path))
 }
 
-// resetLink is the full link when the public address is configured (server.public_url /
+// publicLink is the full link when the public address is configured (server.public_url /
 // TROUBA_PUBLIC_URL — the compose deploy derives it from DOMAIN), else the path behind a placeholder.
-func resetLink(publicURL, token string) string {
+func publicLink(publicURL, path string) string {
 	base := strings.TrimRight(strings.TrimSpace(publicURL), "/")
 	if base == "" {
 		base = "<your-server-origin>"
 	}
-	return base + "/reset-password/" + token
+	return base + path
 }
 
 // runGC is the server operator's out-of-band retention pass (P202): it prunes OLD

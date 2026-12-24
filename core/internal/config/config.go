@@ -51,7 +51,8 @@ type Config struct {
 		DieWithParent bool // TROUBA_DIE_WITH_PARENT
 	}
 	Auth struct {
-		EmailLogin bool // TROUBA_EMAIL_LOGIN (T213)
+		EmailLogin    bool // TROUBA_EMAIL_LOGIN (T213)
+		PasswordLogin bool // TROUBA_PASSWORD_LOGIN (T216)
 	}
 	SMTP struct {
 		Host string // TROUBA_SMTP_HOST
@@ -186,6 +187,9 @@ var knobs = []knob{
 	{"auth", "email_login", "TROUBA_EMAIL_LOGIN", kindBool, "false", "let people log in with a link or code sent to their confirmed email address, beside the password (T213). Needs [smtp]; without a usable one the server warns at boot and does not offer it",
 		func(c *Config) string { return boolStr(c.Auth.EmailLogin) },
 		func(c *Config, v string) { c.Auth.EmailLogin = parseBool(v) }},
+	{"auth", "password_login", "TROUBA_PASSWORD_LOGIN", kindBool, "true", "false = no password at all: people register and log in by email only (T216). Needs email_login and a usable [smtp]. Passwords already set are refused, not erased. If the emails stop arriving, `troubacore login-link <username>` prints a one-time link",
+		func(c *Config) string { return boolStr(c.Auth.PasswordLogin) },
+		func(c *Config, v string) { c.Auth.PasswordLogin = parseBool(v) }},
 
 	{"smtp", "host", "TROUBA_SMTP_HOST", kindString, "", "SMTP server that sends the emails; check the section with `troubacore test-email <address>`. Filling it turns nothing on by itself (see auth.email_login)",
 		func(c *Config) string { return c.SMTP.Host },

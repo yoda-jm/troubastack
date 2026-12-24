@@ -167,6 +167,9 @@ type PasswordReset struct {
 	UserID    string    `json:"userId"`
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// Login marks an operator's login link (T216): it opens a session and sets no password. A token of one
+	// kind is unknown to the other.
+	Login bool `json:"login,omitempty"`
 }
 
 // Band is a group. The owner is always an admin member.

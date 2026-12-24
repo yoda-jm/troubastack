@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api, type EmailRequest } from "../api";
 import { useAuth } from "../auth";
@@ -9,7 +9,9 @@ import { EmailCode } from "../components/EmailCode";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { OpenInApp } from "../components/OpenInApp";
 import { type EmailSent, RESEND_SECONDS, forgetSent, pendingRegistration, saveSent } from "../emailSent";
+import { NoLogin } from "../components/NoLogin";
 import { safeNext } from "../safeNext";
+import { useAuthMethods } from "../useAuthMethods";
 
 export function Register() {
   const { register, refresh } = useAuth();
@@ -25,17 +27,11 @@ export function Register() {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<EmailRequest | null>(null); // T213
   // T215: where the server offers email login, the password is optional. Without one, a code creates the account.
-  const [emailOffered, setEmailOffered] = useState(false);
+  // T216: and on a server that takes none, there is no such field.
+  const methods = useAuthMethods();
+  const emailOffered = methods?.email === true;
   const [sent, setSent] = useState<EmailSent | null>(pendingRegistration);
   const [typing, setTyping] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    void api.emailLoginOffered().then((on) => live && setEmailOffered(on));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   async function askCode(who: { username: string; displayName: string }, to: string) {
     const r = await api.registerByEmail({ ...who, email: to, next });
@@ -92,7 +88,7 @@ export function Register() {
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 429
-          ? "Too many people are registering right now. Try again in an hour, or choose a password."
+          ? `Too many people are registering right now. Try again in an hour${methods?.password ? ", or choose a password" : ""}.`
           : err instanceof ApiError
             ? err.message
             : "Registration failed",
@@ -161,55 +157,63 @@ export function Register() {
     <div className="auth-page">
       <AuthWordmark />
       <h1>Register</h1>
-      <form onSubmit={onSubmit} className="card">
-        <ErrorBanner message={error} />
-        <label>
-          Username
-          <input
-            data-testid="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoComplete="username"
-            required
-          />
-        </label>
-        <label>
-          Display name
-          <input
-            data-testid="displayName"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
-        </label>
-        <label>
-          {emailOffered && !password ? "Email" : "Email (optional)"}
-          <input
-            data-testid="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="email"
-            required={emailOffered && !password}
-          />
-        </label>
-        <label>
-          {emailOffered ? "Password (optional)" : "Password"}
-          <input
-            data-testid="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-            required={!emailOffered}
-          />
-        </label>
-        {emailOffered && (
-          <p className="muted">Without a password, you log in with a code sent to your address.</p>
-        )}
-        <button type="submit" data-testid="submit" disabled={busy}>
-          {busy ? "Creating…" : "Create account"}
-        </button>
-      </form>
+      {!methods ? null : !methods.password && !methods.email ? (
+        <NoLogin />
+      ) : (
+        <form onSubmit={onSubmit} className="card">
+          <ErrorBanner message={error} />
+          <label>
+            Username
+            <input
+              data-testid="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              required
+            />
+          </label>
+          <label>
+            Display name
+            <input
+              data-testid="displayName"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+          </label>
+          <label>
+            {emailOffered && !password ? "Email" : "Email (optional)"}
+            <input
+              data-testid="email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              required={emailOffered && !password}
+            />
+          </label>
+          {methods.password && (
+            <label>
+              {emailOffered ? "Password (optional)" : "Password"}
+              <input
+                data-testid="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                required={!emailOffered}
+              />
+            </label>
+          )}
+          {emailOffered && (
+            <p className="muted">
+              {methods.password ? "Without a password, you log in" : "You log in"} with a code sent to your address.
+            </p>
+          )}
+          <button type="submit" data-testid="submit" disabled={busy}>
+            {busy ? "Creating…" : "Create account"}
+          </button>
+        </form>
+      )}
       <OpenInApp path={next} />
       <p>
         Already have an account?{" "}

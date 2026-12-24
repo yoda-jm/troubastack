@@ -212,3 +212,51 @@ func TestRegisterByEmailOverHTTP(t *testing.T) {
 		t.Fatal("hasPassword is answered with the option off")
 	}
 }
+
+// T216: no password and no email either. The operator's link still opens an account.
+func TestNoPasswordsOverHTTP(t *testing.T) {
+	svc := app.NewService(memrepo.New())
+	if _, err := svc.Register("ann", "", "pw", ""); err != nil {
+		t.Fatal(err)
+	}
+	svc.WithoutPasswords()
+	h, err := httpapi.Router(context.Background(), svc, engine.New(memstore.New().(store.HistoryAware)), nil, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	ann := &client{t: t, srv: srv}
+	_, body := ann.do(http.MethodGet, "/api/auth/methods", nil)
+	if string(body["password"]) != "false" || string(body["email"]) != "false" {
+		t.Fatalf("methods = %v", body)
+	}
+	resp, _ := ann.do(http.MethodPost, "/api/auth/login", map[string]string{"username": "ann", "password": "pw"})
+	mustStatus(t, resp, http.StatusForbidden)
+	resp, _ = ann.do(http.MethodPost, "/api/auth/register", map[string]string{"username": "bob", "password": "pw"})
+	mustStatus(t, resp, http.StatusForbidden)
+
+	_, link, err := svc.IssueLoginLink("ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another site's form must not be able to log a visitor in.
+	plain, err := http.Post(srv.URL+"/api/auth/email/link/"+link, "text/plain", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain.Body.Close()
+	mustStatus(t, plain, http.StatusUnsupportedMediaType)
+	resp, body = ann.do(http.MethodGet, "/api/auth/email/link/"+link, nil)
+	mustStatus(t, resp, http.StatusOK)
+	if str(t, body, "username") != "ann" {
+		t.Fatalf("target = %v", body)
+	}
+	resp, body = ann.do(http.MethodPost, "/api/auth/email/link/"+link, map[string]string{})
+	mustStatus(t, resp, http.StatusOK)
+	if _, there := body["emailVerified"]; there || string(body["hasPassword"]) != "false" {
+		t.Fatalf("body = %v", body)
+	}
+	resp, _ = ann.do(http.MethodGet, "/api/me", nil)
+	mustStatus(t, resp, http.StatusOK)
+}

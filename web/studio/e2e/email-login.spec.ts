@@ -7,6 +7,7 @@ import { type Page, expect, test } from "@playwright/test";
 import { stamp } from "./setup-helpers";
 
 const EMAIL_CORE = `http://localhost:${process.env.E2E_EMAIL_CORE_PORT ?? "8092"}`;
+const MAIL_ONLY_CORE = `http://localhost:${process.env.E2E_MAIL_ONLY_CORE_PORT ?? "8094"}`;
 const SMTP_PORT = Number(process.env.E2E_SMTP_PORT ?? "8093");
 
 type Mail = { to: string; code: string; link: string };
@@ -64,11 +65,11 @@ async function mailTo(address: string, n = 1): Promise<Mail> {
   return mails.filter((m) => m.to === address)[n - 1];
 }
 
-/** Point this page's API at the core that has email login on. */
-async function emailOn(page: Page) {
+/** Point this page's API at the core that has email login on (or, T216, that takes no password). */
+async function emailOn(page: Page, core = EMAIL_CORE) {
   await page.route("**/api/**", (route) => {
     const u = new URL(route.request().url());
-    return u.pathname.startsWith("/api/") ? route.continue({ url: EMAIL_CORE + u.pathname + u.search }) : route.fallback();
+    return u.pathname.startsWith("/api/") ? route.continue({ url: core + u.pathname + u.search }) : route.fallback();
   });
 }
 
@@ -258,6 +259,45 @@ test("an account made by email alone, its code typed after a reload, and its add
   await other.getByTestId("email").fill(`other_${first}`);
   await other.getByTestId("submit").click();
   await expect(other.getByText("username taken")).toBeVisible();
+});
+
+test("a server without passwords shows none, from registering to the members of a band", async ({ page }) => {
+  const name = `only_${stamp()}`;
+  const address = `${name}@example.org`;
+  await emailOn(page, MAIL_ONLY_CORE);
+  await page.goto("/register");
+  await page.getByTestId("username").fill(name);
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+  await page.getByTestId("email").fill(address);
+  await page.getByTestId("submit").click();
+  await page.getByTestId("email-code").fill((await mailTo(address)).code);
+  await page.getByTestId("email-code-submit").click();
+  await expect(page).toHaveURL(/\/bands$/);
+
+  await page.goto("/me");
+  await expect(page.getByTestId("email-confirmed")).toBeVisible();
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+  const band = await (await page.request.post(`${MAIL_ONLY_CORE}/api/bands`, { data: { name: "Band" } })).json();
+  const asked = page.waitForResponse("**/api/auth/methods");
+  await page.goto(`/bands/${band.band.id}`);
+  await asked;
+  await expect(page.getByTestId("member-row")).toHaveCount(1);
+  await expect(page.getByTestId("reset-password")).toHaveCount(0);
+
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await expect(page.getByTestId("email-login-address")).toBeVisible();
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+  await expect(page.getByTestId("password-login")).toHaveCount(0);
+});
+
+test("a server with neither passwords nor emails says so", async ({ page }) => {
+  await page.route("**/api/auth/methods", (route) => route.fulfill({ json: { password: false, email: false } }));
+  for (const path of ["/login", "/register"]) {
+    await page.goto(path);
+    await expect(page.getByTestId("no-login")).toBeVisible();
+    await expect(page.locator("form")).toHaveCount(0);
+  }
 });
 
 test("an unknown address gets the same screen, and no email", async ({ page }) => {

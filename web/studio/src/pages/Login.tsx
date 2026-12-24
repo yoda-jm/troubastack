@@ -1,13 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, api } from "../api";
+import { ApiError } from "../api";
 import { useAuth } from "../auth";
 import { AboutLink } from "../components/AboutLink";
 import { AuthWordmark } from "../components/AuthWordmark";
 import { EmailLogin } from "../components/EmailLogin";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { OpenInApp } from "../components/OpenInApp";
+import { NoLogin } from "../components/NoLogin";
 import { safeNext } from "../safeNext";
+import { useAuthMethods } from "../useAuthMethods";
 
 export function Login() {
   const { login } = useAuth();
@@ -18,17 +20,8 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // T213: until the server says it offers email login, the page is what it always was.
-  const [emailOffered, setEmailOffered] = useState(false);
+  const methods = useAuthMethods();
   const [byEmail, setByEmail] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    void api.emailLoginOffered().then((on) => live && setEmailOffered(on));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -48,8 +41,10 @@ export function Login() {
     <div className="auth-page">
       <AuthWordmark />
       <h1>Log in</h1>
-      {byEmail ? (
-        <EmailLogin next={next} onPassword={() => setByEmail(false)} />
+      {!methods ? null : !methods.password && !methods.email ? (
+        <NoLogin />
+      ) : byEmail || !methods.password ? (
+        <EmailLogin next={next} onPassword={methods.password ? () => setByEmail(false) : undefined} />
       ) : (
       <>
       <form onSubmit={onSubmit} className="card">
@@ -79,7 +74,7 @@ export function Login() {
           {busy ? "Logging in…" : "Log in"}
         </button>
       </form>
-      {emailOffered && (
+      {methods.email && (
         <button type="button" data-testid="email-login" onClick={() => setByEmail(true)}>
           Email me a login link
         </button>

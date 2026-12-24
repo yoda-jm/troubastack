@@ -45,7 +45,8 @@ from Studio by a band admin — this command is only for when no admin can sign 
 ## Log in by email (optional)
 
 Off by default. When it is on, a person whose address is confirmed can log in with a link, a QR code or an
-8-digit code sent to that address. The password keeps working beside it.
+8-digit code sent to that address. The password keeps working beside it, and becomes optional when registering: a code
+sent to the new address creates the account.
 
 1. Fill the `TROUBA_SMTP_*` lines in `deploy/.env` with your email provider's values. Port `465` uses TLS from
    the start; any other port requires STARTTLS.
@@ -63,6 +64,27 @@ Off by default. When it is on, a person whose address is confirmed can log in wi
 - **Limits:** one email a minute, 5 an hour per account and address, and 10 a day except for logging in; 60 logins,
   30 confirmations and 20 registrations an hour for the server. Links and codes last 15 minutes, work once, and do
   not survive a restart.
+
+### No password at all (optional)
+
+`TROUBA_PASSWORD_LOGIN=false` makes the server refuse every password: people register and log in by email only, and
+the password fields disappear from Studio.
+
+1. Set up the email login above and check it with `test-email`.
+2. Have each person confirm their address in their profile while they still have a password.
+3. Set `TROUBA_PASSWORD_LOGIN=false`, then `docker compose up -d`. Devices already logged in stay logged in.
+
+Someone without a confirmed address, or who no longer receives the emails, gets a one-time link from you:
+
+```sh
+docker compose exec troubacore troubacore login-link <username>   # prints …/login-email/<token>, valid 24 h, single use
+```
+
+It opens that account for whoever holds it, so send it to that person only. Once in, they add their address in their profile.
+
+- **Passwords are refused, not erased.** Remove the line and restart: they work again.
+- **If the email settings are wrong, passwords stay refused** and a `WARNING` says so at boot. `login-link` still works.
+- `reset-password` is refused in this mode.
 
 ## Config (env, set in the compose file)
 

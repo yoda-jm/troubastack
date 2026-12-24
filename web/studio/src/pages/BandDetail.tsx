@@ -24,6 +24,7 @@ import { ErrorBanner } from "../components/ErrorBanner";
 import { Avatar } from "../components/Avatar";
 import { NewItem } from "../components/NewItem";
 import { foldText } from "../foldText";
+import { useAuthMethods } from "../useAuthMethods";
 import {
   caretWord,
   filterSongs,
@@ -154,6 +155,7 @@ function ImportSummary({ report, onDismiss }: { report: ImportReport; onDismiss:
 
 function Members({ bandId, myRole }: { bandId: string; myRole: Role | null }) {
   const [members, setMembers] = useState<MemberView[]>([]);
+  const methods = useAuthMethods(); // T216: no reset link on a server without passwords
   const [identifier, setIdentifier] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -235,7 +237,7 @@ function Members({ bandId, myRole }: { bandId: string; myRole: Role | null }) {
                 <span className="muted member-handle">@{m.user.username}</span>
               </span>
               <span className="chip member-role">{label(m.role)}</span>
-              {myRole === "admin" && <MemberResetAction bandId={bandId} userId={m.user.id} />}
+              {myRole === "admin" && methods?.password && <MemberResetAction bandId={bandId} userId={m.user.id} />}
             </li>
           ))}
         </ul>

@@ -28,7 +28,7 @@ func TestResetViaAdminSocketMintsALiveToken(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("socket mode: %v %v, want 0600", fi.Mode().Perm(), err)
 	}
-	r, err := requestResetViaSocket(dir, "marie")
+	r, err := requestViaSocket(dir, "reset-password", "marie")
 	if err != nil {
 		t.Fatalf("reset via socket: %v", err)
 	}
@@ -41,13 +41,23 @@ func TestResetViaAdminSocketMintsALiveToken(t *testing.T) {
 	if _, _, err := svc.Login("marie", "newpassword2"); err != nil {
 		t.Fatalf("login with the new password: %v", err)
 	}
-	if _, err := requestResetViaSocket(dir, "nobody"); err == nil {
+	l, err := requestViaSocket(dir, "login-link", "marie")
+	if err != nil {
+		t.Fatalf("login link via socket: %v", err)
+	}
+	if _, _, _, err := svc.LoginWithEmailLink(l.Token); err != nil {
+		t.Fatalf("the live service rejects the login link: %v", err)
+	}
+	if _, err := requestViaSocket(dir, "not-yet-known", "marie"); err != errNoAdminSocket {
+		t.Fatalf("a command this server does not know: %v", err)
+	}
+	if _, err := requestViaSocket(dir, "reset-password", "nobody"); err == nil {
 		t.Fatal("reset for an unknown user succeeded")
 	}
 }
 
 func TestResetViaAbsentSocketSaysSo(t *testing.T) {
-	if _, err := requestResetViaSocket(t.TempDir(), "marie"); err != errNoAdminSocket {
+	if _, err := requestViaSocket(t.TempDir(), "reset-password", "marie"); err != errNoAdminSocket {
 		t.Fatalf("err = %v, want errNoAdminSocket", err)
 	}
 }
@@ -58,8 +68,8 @@ func TestResetLinkUsesThePublicURLWhenSet(t *testing.T) {
 		{" https://band.example.org/ ", "https://band.example.org/reset-password/tok"}, // trailing slash, spaces
 		{"", "<your-server-origin>/reset-password/tok"},
 	} {
-		if got := resetLink(c.base, "tok"); got != c.want {
-			t.Errorf("resetLink(%q) = %q, want %q", c.base, got, c.want)
+		if got := publicLink(c.base, "/reset-password/tok"); got != c.want {
+			t.Errorf("publicLink(%q) = %q, want %q", c.base, got, c.want)
 		}
 	}
 }

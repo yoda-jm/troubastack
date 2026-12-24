@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"troubastack/core/internal/app"
@@ -52,7 +53,15 @@ func serveAdminSocket(dataDir string, svc *app.Service) error {
 		return fmt.Errorf("admin socket %s: %w", path, err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /reset-password", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /reset-password", issueHandler(svc.IssuePasswordResetForUser))
+	mux.HandleFunc("POST /login-link", issueHandler(svc.IssueLoginLink))
+	go func() { _ = (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln) }()
+	return nil
+}
+
+// issueHandler answers with a one-time token that issue mints for a username.
+func issueHandler(issue func(username string) (app.User, string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string `json:"username"`
 		}
@@ -62,7 +71,7 @@ func serveAdminSocket(dataDir string, svc *app.Service) error {
 			_ = json.NewEncoder(w).Encode(resetReply{Error: "a username is required"})
 			return
 		}
-		u, token, err := svc.IssuePasswordResetForUser(in.Username)
+		u, token, err := issue(in.Username)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, app.ErrNotFound) {
@@ -73,17 +82,15 @@ func serveAdminSocket(dataDir string, svc *app.Service) error {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(resetReply{DisplayName: u.DisplayName, Username: u.Username, Token: token})
-	})
-	go func() { _ = (&http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}).Serve(ln) }()
-	return nil
+	}
 }
 
 // errNoAdminSocket: the server holds the lock but answers on no socket — an
 // older server binary, or a socket it could not create.
 var errNoAdminSocket = errors.New("the running server has no admin socket")
 
-// requestResetViaSocket asks the running server to mint a reset for username.
-func requestResetViaSocket(dataDir, username string) (resetReply, error) {
+// requestViaSocket asks the running server for what command (reset-password, login-link) mints for username.
+func requestViaSocket(dataDir, command, username string) (resetReply, error) {
 	path := adminSockPath(dataDir)
 	client := &http.Client{
 		Timeout: 15 * time.Second,
@@ -92,7 +99,7 @@ func requestResetViaSocket(dataDir, username string) (resetReply, error) {
 		}},
 	}
 	body, _ := json.Marshal(map[string]string{"username": username})
-	resp, err := client.Post("http://troubacore/reset-password", "application/json", bytes.NewReader(body))
+	resp, err := client.Post("http://troubacore/"+command, "application/json", bytes.NewReader(body))
 	if err != nil {
 		var opErr *net.OpError
 		if errors.As(err, &opErr) {
@@ -101,6 +108,9 @@ func requestResetViaSocket(dataDir, username string) (resetReply, error) {
 		return resetReply{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		return resetReply{}, errNoAdminSocket // a server from before this command
+	}
 	var out resetReply
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return resetReply{}, fmt.Errorf("admin socket: bad reply (%s): %w", resp.Status, err)

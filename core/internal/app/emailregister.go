@@ -87,5 +87,5 @@ func (s *Service) finishEmailRegister(req emailRequest) (User, string, string, e
 
 // emailIsOnlyKey: u logs in with its confirmed address and nothing else, so losing it means being locked out.
 func (s *Service) emailIsOnlyKey(u User) bool {
-	return s.email != nil && u.PasswordHash == "" && u.EmailVerified()
+	return u.EmailVerified() && (s.noPasswords || (s.email != nil && u.PasswordHash == ""))
 }

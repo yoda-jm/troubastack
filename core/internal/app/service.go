@@ -37,6 +37,8 @@ type Service struct {
 	bakes BakeLookup
 	// email is the email-login state (T213); nil = the feature is off.
 	email *emailAuth
+	// noPasswords: this server accepts no password at all (T216, loginlink.go).
+	noPasswords bool
 }
 
 // NewService wires a Service over a Repo with production defaults. The blob store
@@ -77,6 +79,9 @@ var errUsernameTaken = fmt.Errorf("%w: username taken", ErrConflict)
 // Register creates a new user. username and password are required; email is
 // optional but unique if set. Returns ErrConflict on a taken username/email.
 func (s *Service) Register(username, displayName, password, email string) (User, error) {
+	if s.noPasswords {
+		return User{}, ErrPasswordsOff
+	}
 	username = strings.TrimSpace(username)
 	displayName = strings.TrimSpace(displayName)
 	email = strings.TrimSpace(strings.ToLower(email))
@@ -116,6 +121,9 @@ func (s *Service) Register(username, displayName, password, email string) (User,
 // Login verifies credentials and, on success, mints a session token. Returns
 // ErrUnauthorized for an unknown user OR a wrong password (no oracle on which).
 func (s *Service) Login(username, password string) (User, string, error) {
+	if s.noPasswords {
+		return User{}, "", ErrPasswordsOff
+	}
 	u, err := s.repo.GetUserByUsername(strings.TrimSpace(username))
 	if err != nil {
 		// Run a dummy compare to keep timing roughly uniform.
@@ -239,6 +247,9 @@ func (s *Service) UpdateProfile(userID string, p ProfilePatch) (User, error) {
 // ErrForbidden if currentPassword is wrong; ErrInvalidInput if newPassword is
 // shorter than the minimum.
 func (s *Service) ChangePassword(userID, currentPassword, newPassword string) error {
+	if s.noPasswords {
+		return ErrPasswordsOff
+	}
 	u, err := s.repo.GetUser(userID)
 	if err != nil {
 		return ErrNotFound
@@ -299,6 +310,14 @@ func (s *Service) IssuePasswordResetForUser(username string) (User, string, erro
 }
 
 func (s *Service) mintPasswordReset(userID string) (string, error) {
+	if s.noPasswords {
+		return "", ErrPasswordsOff
+	}
+	return s.mintGrant(userID, false)
+}
+
+// mintGrant stores a one-time token: a password reset, or a login link when login is set.
+func (s *Service) mintGrant(userID string, login bool) (string, error) {
 	token := newToken()
 	now := s.now().UTC()
 	if err := s.repo.CreatePasswordReset(PasswordReset{
@@ -306,6 +325,7 @@ func (s *Service) mintPasswordReset(userID string) (string, error) {
 		UserID:    userID,
 		CreatedAt: now,
 		ExpiresAt: now.Add(passwordResetTTL),
+		Login:     login,
 	}); err != nil {
 		return "", err
 	}
@@ -316,7 +336,10 @@ func (s *Service) mintPasswordReset(userID string) (string, error) {
 // the "set a new password for <user>" screen can name them. ErrNotFound for an
 // unknown token; ErrForbidden if expired. Does NOT consume the token.
 func (s *Service) PasswordResetTarget(token string) (User, error) {
-	pr, err := s.lookupLiveReset(token)
+	if s.noPasswords {
+		return User{}, ErrPasswordsOff
+	}
+	pr, err := s.lookupLiveReset(token, false)
 	if err != nil {
 		return User{}, err
 	}
@@ -333,7 +356,10 @@ func (s *Service) PasswordResetTarget(token string) (User, error) {
 // whole point of a recovery. ErrNotFound (unknown token), ErrForbidden
 // (expired), or ErrInvalidInput (new password too short).
 func (s *Service) ConsumePasswordReset(token, newPassword string) error {
-	pr, err := s.lookupLiveReset(token)
+	if s.noPasswords {
+		return ErrPasswordsOff
+	}
+	pr, err := s.lookupLiveReset(token, false)
 	if err != nil {
 		return err
 	}
@@ -363,9 +389,9 @@ func (s *Service) ConsumePasswordReset(token, newPassword string) error {
 // lookupLiveReset resolves a plaintext token to a non-expired PasswordReset.
 // Expired tokens are swept opportunistically. ErrNotFound (unknown) /
 // ErrForbidden (expired).
-func (s *Service) lookupLiveReset(token string) (PasswordReset, error) {
+func (s *Service) lookupLiveReset(token string, login bool) (PasswordReset, error) {
 	pr, err := s.repo.GetPasswordReset(hashToken(token))
-	if err != nil {
+	if err != nil || pr.Login != login {
 		return PasswordReset{}, ErrNotFound
 	}
 	if !s.now().UTC().Before(pr.ExpiresAt) {

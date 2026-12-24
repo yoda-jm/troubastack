@@ -21,6 +21,9 @@ export type User = {
   hasPassword?: boolean;
 };
 
+/** The ways of logging in this server takes. `password: false` is a server without passwords (T216). */
+export type AuthMethods = { password: boolean; email: boolean };
+
 /** An emailed code waiting to be typed. */
 export type EmailRequest = { requestId: string; expiresInSeconds: number };
 
@@ -582,8 +585,11 @@ export const api = {
     request<SelfBody>("POST", "/api/auth/login", input).then(self),
 
   // Email login (T213). A server from before it has no such route: password only.
-  emailLoginOffered: () =>
-    request<{ email?: boolean }>("GET", "/api/auth/methods").then((r) => r.email === true, () => false),
+  authMethods: (): Promise<AuthMethods> =>
+    request<Partial<AuthMethods>>("GET", "/api/auth/methods").then(
+      (r) => ({ password: r.password !== false, email: r.email === true }),
+      () => ({ password: true, email: false }),
+    ),
 
   requestEmailLogin: (email: string, next: string) =>
     request<EmailRequest>("POST", "/api/auth/email/request", { email, next }),
