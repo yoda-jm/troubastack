@@ -17,6 +17,8 @@ export type User = {
   /** The caller's own account only: is this address confirmed? Absent when the server does not offer email login
    *  (T213), and then nothing about it is shown. */
   emailVerified?: boolean;
+  /** Likewise: false for an account made by email (T215), which logs in with its address only. */
+  hasPassword?: boolean;
 };
 
 /** An emailed code waiting to be typed. */
@@ -26,8 +28,8 @@ export type EmailRequest = { requestId: string; expiresInSeconds: number };
  *  T214 and not used since. */
 export type Device = { id: string; device: string; createdAt: string; lastSeenAt?: string; current: boolean };
 
-type SelfBody = { user: User; emailVerified?: boolean };
-const self = (r: SelfBody): User => ({ ...r.user, emailVerified: r.emailVerified });
+type SelfBody = { user: User; emailVerified?: boolean; hasPassword?: boolean };
+const self = (r: SelfBody): User => ({ ...r.user, emailVerified: r.emailVerified, hasPassword: r.hasPassword });
 
 export type InviteLink = {
   id: string;
@@ -586,6 +588,10 @@ export const api = {
   requestEmailLogin: (email: string, next: string) =>
     request<EmailRequest>("POST", "/api/auth/email/request", { email, next }),
 
+  /** T215: the account is created by verifyEmailLogin, once the code is typed. */
+  registerByEmail: (input: { username: string; displayName: string; email: string; next: string }) =>
+    request<EmailRequest>("POST", "/api/auth/email/register", input),
+
   verifyEmailLogin: (requestId: string, code: string) =>
     request<SelfBody & { next: string }>("POST", "/api/auth/email/verify", { requestId, code }),
 
@@ -596,7 +602,9 @@ export const api = {
   useEmailLink: (token: string) =>
     request<SelfBody & { next: string }>("POST", `/api/auth/email/link/${encodeURIComponent(token)}`, {}),
 
-  requestEmailConfirm: () => request<EmailRequest>("POST", "/api/me/email/confirm-request"),
+  /** With `email`: a new address, which replaces the present one only once its code is typed (T215). */
+  requestEmailConfirm: (email?: string) =>
+    request<EmailRequest>("POST", "/api/me/email/confirm-request", email ? { email } : undefined),
 
   confirmEmail: (requestId: string, code: string) =>
     request<SelfBody>("POST", "/api/me/email/confirm", { requestId, code }).then(self),

@@ -32,6 +32,19 @@ func (f fakeMailer) SendEmailChanged(to, _ string) error {
 	return nil
 }
 
+func (f fakeMailer) SendRegister(to, code string) error {
+	f.out <- sentMail{"register", to, code, ""}
+	return nil
+}
+func (f fakeMailer) SendAccountExists(to, _, code, link string) error {
+	f.out <- sentMail{"exists", to, code, link}
+	return nil
+}
+func (f fakeMailer) SendAddressInUse(to, _ string) error {
+	f.out <- sentMail{"in-use", to, "", ""}
+	return nil
+}
+
 type emailRig struct {
 	t    *testing.T
 	svc  *app.Service
@@ -72,7 +85,7 @@ func (r *emailRig) member(name string) app.User {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	id, err := r.svc.RequestEmailConfirm(u.ID)
+	id, err := r.svc.RequestEmailConfirm(u.ID, "")
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -256,7 +269,7 @@ func TestEmailServerWideLimit(t *testing.T) {
 		if err := repo.CreateUser(u); err != nil {
 			t.Fatal(err)
 		}
-		if _, last = r.svc.RequestEmailConfirm(u.ID); last == nil {
+		if _, last = r.svc.RequestEmailConfirm(u.ID, ""); last == nil {
 			sent++
 		}
 	}
@@ -268,7 +281,7 @@ func TestEmailServerWideLimit(t *testing.T) {
 func TestConfirmCodeCannotLogIn(t *testing.T) {
 	r := newEmailRig(t, memrepo.New())
 	u, _ := r.svc.Register("bob", "Bob", "pw", "bob@example.org")
-	id, err := r.svc.RequestEmailConfirm(u.ID)
+	id, err := r.svc.RequestEmailConfirm(u.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +412,7 @@ func TestEmailLoginOff(t *testing.T) {
 	_, _, _, e2 := svc.LoginWithEmailCode("x", "1")
 	_, e3 := svc.EmailLinkTarget("x")
 	_, _, _, e4 := svc.LoginWithEmailLink("x")
-	_, e5 := svc.RequestEmailConfirm(u.ID)
+	_, e5 := svc.RequestEmailConfirm(u.ID, "")
 	_, e6 := svc.ConfirmEmail(u.ID, "x", "1")
 	for i, err := range []error{e1, e2, e3, e4, e5, e6} {
 		if !errors.Is(err, app.ErrNotFound) {
@@ -441,7 +454,7 @@ func TestEmailLoginOnAnOldDataset(t *testing.T) {
 	if err != nil || u.EmailVerified() {
 		t.Fatalf("old session: %v, verified=%v", err, u.EmailVerified())
 	}
-	id, err := r.svc.RequestEmailConfirm(u.ID)
+	id, err := r.svc.RequestEmailConfirm(u.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

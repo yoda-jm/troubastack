@@ -18,6 +18,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -89,11 +90,23 @@ const ignoreLine = "If you did not ask for this, ignore this email. Do not share
 
 // SendLogin sends the login code, plus the link and its QR when the public address is known.
 func (m *Mailer) SendLogin(to, username, code, linkPath string) error {
-	c := content{
+	return m.sendLogin(to, "Your login code for "+m.site, linkPath, content{
 		Site: m.site, Title: "Log in to " + m.site,
 		Intro: "Log in as @" + username + ". This works once, for 15 minutes.",
 		Code:  spaced(code), Outro: ignoreLine,
-	}
+	})
+}
+
+// SendAccountExists is the login email of someone who tried to register with an address that has an account.
+func (m *Mailer) SendAccountExists(to, username, code, linkPath string) error {
+	return m.sendLogin(to, "You already have an account on "+m.site, linkPath, content{
+		Site: m.site, Title: "You already have an account",
+		Intro: "This address already belongs to the account @" + username + " on " + m.site + ", so no new one was created. Log in to it here. This works once, for 15 minutes.",
+		Code:  spaced(code), Outro: ignoreLine,
+	})
+}
+
+func (m *Mailer) sendLogin(to, subject, linkPath string, c content) error {
 	var png []byte
 	if m.base != "" && linkPath != "" {
 		c.Link = m.base + linkPath
@@ -103,14 +116,45 @@ func (m *Mailer) SendLogin(to, username, code, linkPath string) error {
 		}
 		png, c.HasQR = q.PNG(), true
 	}
-	return m.send(to, "Your login code for "+m.site, c, png)
+	return m.send(to, subject, c, png)
 }
+
+// SendRegister sends the code that creates an account (T215). It shows nothing the visitor typed: anyone can
+// have it sent to anyone.
+func (m *Mailer) SendRegister(to, code string) error {
+	return m.send(to, "Your code to register on "+m.site, content{
+		Site: m.site, Title: "Create your account",
+		Intro: "Type this code on " + m.site + " to create your account. It works once, for 15 minutes.",
+		Code:  spaced(code), Outro: ignoreLine,
+	}, nil)
+}
+
+// SendAddressInUse answers a registration with an address that an account has but never confirmed.
+func (m *Mailer) SendAddressInUse(to, username string) error {
+	return m.send(to, "This address is already used on "+m.site, content{
+		Site: m.site, Title: "This address is already used",
+		Intro: "No account was created on " + m.site + ": " + account(username) + " already uses this address, but never confirmed it. " +
+			"Log in to that account and confirm the address in its profile, or register with another address.",
+		Outro: "If you did not ask for this, ignore this email.",
+	}, nil)
+}
+
+// account names an account in an email to an address nobody has confirmed yet. A username is free text, and
+// mail programs turn "name.example" into a link, so anything but a plain word is left out.
+func account(username string) string {
+	if plainName.MatchString(username) {
+		return "the account @" + username
+	}
+	return "an account"
+}
+
+var plainName = regexp.MustCompile(`^[\p{L}\p{N}_-]{1,32}$`)
 
 // SendConfirm sends the code that confirms an address. No link, on purpose (see app/emaillogin.go).
 func (m *Mailer) SendConfirm(to, username, code string) error {
 	return m.send(to, "Confirm your email address for "+m.site, content{
 		Site: m.site, Title: "Confirm your email address",
-		Intro: "Type this code in the account @" + username + " on " + m.site + ". It works once, for 15 minutes.",
+		Intro: "Type this code in " + account(username) + " on " + m.site + ". It works once, for 15 minutes.",
 		Code:  spaced(code), Outro: ignoreLine,
 	}, nil)
 }

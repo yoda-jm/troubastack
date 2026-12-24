@@ -72,6 +72,8 @@ func (s *Service) WithBakeTransposeFunc(fn func(source string, from, to chartpdf
 
 // ---- identity ----
 
+var errUsernameTaken = fmt.Errorf("%w: username taken", ErrConflict)
+
 // Register creates a new user. username and password are required; email is
 // optional but unique if set. Returns ErrConflict on a taken username/email.
 func (s *Service) Register(username, displayName, password, email string) (User, error) {
@@ -86,7 +88,7 @@ func (s *Service) Register(username, displayName, password, email string) (User,
 	}
 	// Uniqueness pre-checks (the repo is also authoritative on conflict).
 	if _, err := s.repo.GetUserByUsername(username); err == nil {
-		return User{}, fmt.Errorf("%w: username taken", ErrConflict)
+		return User{}, errUsernameTaken
 	}
 	if email != "" {
 		if _, err := s.repo.GetUserByEmail(email); err == nil {
@@ -211,6 +213,9 @@ func (s *Service) UpdateProfile(userID string, p ProfilePatch) (User, error) {
 			if existing, err := s.repo.GetUserByEmail(email); err == nil && existing.ID != u.ID {
 				return User{}, fmt.Errorf("%w: email taken", ErrConflict)
 			}
+		}
+		if s.emailIsOnlyKey(u) && !sameMailbox(u.Email, email) {
+			return User{}, fmt.Errorf("%w: you log in with your email address, so a new one must be confirmed before it replaces it", ErrInvalidInput)
 		}
 		if u.EmailVerified() && !sameMailbox(u.Email, email) {
 			dropped, u.VerifiedEmail = u.Email, ""

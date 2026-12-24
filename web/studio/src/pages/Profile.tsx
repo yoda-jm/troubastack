@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import QRCode from "qrcode";
-import { ApiError, api, type AvatarKind } from "../api";
+import { ApiError, api, type AvatarKind, type EmailRequest } from "../api";
 import { useAuth } from "../auth";
 import { ConfirmEmailCode } from "../components/ConfirmEmailCode";
 import { Devices } from "../components/Devices";
@@ -27,13 +27,14 @@ export function Profile() {
         initialDisplayName={user.displayName}
         initialEmail={user.email ?? ""}
         initialAvatar={user.avatarKind || "neutral"}
+        emailIsOnlyKey={user.hasPassword === false && user.emailVerified === true}
         onSaved={refresh}
       />
       {user.email && user.emailVerified !== undefined && (
-        <EmailAccess key={user.email} email={user.email} confirmed={user.emailVerified} onConfirmed={refresh} />
+        <EmailAccess key={user.email} email={user.email} confirmed={user.emailVerified} hasPassword={user.hasPassword !== false} onConfirmed={refresh} />
       )}
       <Devices />
-      <ChangePassword />
+      {user.hasPassword !== false && <ChangePassword />}
       <PersonalQR username={user.username} />
     </div>
   );
@@ -43,11 +44,14 @@ function EditProfile({
   initialDisplayName,
   initialEmail,
   initialAvatar,
+  emailIsOnlyKey,
   onSaved,
 }: {
   initialDisplayName: string;
   initialEmail: string;
   initialAvatar: AvatarKind;
+  /** T215: no password, so a new address replaces the present one only once its code is typed. */
+  emailIsOnlyKey: boolean;
   onSaved: () => Promise<void>;
 }) {
   const [displayName, setDisplayName] = useState(initialDisplayName);
@@ -56,18 +60,29 @@ function EditProfile({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState<{ email: string; request: EmailRequest } | null>(null);
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setChanging(null);
     setBusy(true);
     try {
-      await api.updateProfile({ displayName, email, avatarKind });
+      const to = email.trim();
+      const swap = emailIsOnlyKey && to !== "" && to.toLowerCase() !== initialEmail.toLowerCase();
+      await api.updateProfile({ displayName, avatarKind, ...(swap ? {} : { email }) });
+      if (swap) setChanging({ email: to, request: await api.requestEmailConfirm(to) });
       await onSaved();
-      setNotice("Profile saved.");
+      setNotice(swap ? null : "Profile saved.");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save profile");
+      setError(
+        err instanceof ApiError && err.status === 429
+          ? "Too many emails were sent. Wait a minute, then try again."
+          : err instanceof ApiError
+            ? err.message
+            : "Failed to save profile",
+      );
     } finally {
       setBusy(false);
     }
@@ -127,20 +142,48 @@ function EditProfile({
         )}
       </form>
       <ErrorBanner message={error} />
+      {changing && (
+        <div className="email-code" data-testid="email-change">
+          <p>
+            You keep logging in with <strong>{initialEmail}</strong> until you type the code sent to the new address.
+          </p>
+          <ConfirmEmailCode
+            key={changing.request.requestId}
+            email={changing.email}
+            first={changing.request}
+            change
+            onConfirmed={() => {
+              setChanging(null);
+              setNotice("Email address changed.");
+              void onSaved();
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 }
 
 /** EmailAccess (T213) says whether the saved address can log in, and confirms it. Not rendered when the server does
  *  not offer email login. A card of its own, right under the address: its code form cannot nest in the profile form. */
-function EmailAccess({ email, confirmed, onConfirmed }: { email: string; confirmed: boolean; onConfirmed: () => Promise<void> }) {
+function EmailAccess({
+  email,
+  confirmed,
+  hasPassword,
+  onConfirmed,
+}: {
+  email: string;
+  confirmed: boolean;
+  hasPassword: boolean;
+  onConfirmed: () => Promise<void>;
+}) {
   return (
     <section className="card email-code" data-testid="email-access">
       <h2>Log in by email</h2>
       {confirmed ? (
         <p data-testid="email-confirmed">
-          <strong>{email}</strong> is confirmed. Anyone who can read this mailbox can log in to your account, even after
-          you change your password.
+          <strong>{email}</strong> is confirmed. Anyone who can read this mailbox can log in to your account
+          {hasPassword ? ", even after you change your password" : ""}.
         </p>
       ) : (
         <>

@@ -16,10 +16,12 @@ import (
 // password. OFF unless WithEmailLogin is called (auth.email_login + a usable [smtp]); every entry point
 // then answers ErrNotFound, so an instance that never turned it on behaves as before.
 //
-// Two purposes share one mechanism:
+// Three purposes share one mechanism:
 //   - login: a link (also drawn as a QR) and a code. Either one opens a session; using one burns both.
 //   - confirm: a code only, typed into the account that is already open. That proves one person holds both
 //     the account and the mailbox. A link would let the stranger behind a mistyped address confirm it.
+//
+//   - register (T215, emailregister.go): a code only, that creates the account.
 //
 // Only a CONFIRMED address (User.VerifiedEmail) can log in: addresses were never checked before T213.
 //
@@ -40,6 +42,8 @@ const (
 	emailMaxPerHour    = 5
 	emailMaxPerDay     = 10
 	emailServerPerHour = 60
+	// Registrations have their own hourly limit, so that a wave of them cannot stop people from logging in.
+	emailRegisterPerHour = 20
 )
 
 // AuthMailer delivers the emails of this feature. The implementation (internal/mailer) owns the wording.
@@ -50,6 +54,13 @@ type AuthMailer interface {
 	SendConfirm(to, username, code string) error
 	// SendEmailChanged warns the address that just stopped giving access to the account.
 	SendEmailChanged(to, username string) error
+	// SendRegister carries the code that creates an account. It must show nothing the visitor typed: anyone
+	// can have it sent to anyone.
+	SendRegister(to, code string) error
+	// SendAccountExists answers a registration with the address of an account: its login code and link.
+	SendAccountExists(to, username, code, linkPath string) error
+	// SendAddressInUse answers a registration with an address that an account has but never confirmed.
+	SendAddressInUse(to, username string) error
 }
 
 type emailPurpose int
@@ -57,6 +68,7 @@ type emailPurpose int
 const (
 	purposeLogin emailPurpose = iota
 	purposeConfirm
+	purposeRegister
 )
 
 type emailRequest struct {
@@ -64,8 +76,10 @@ type emailRequest struct {
 	tokenHash string // login only
 	codeHash  string
 	userID    string
-	email     string // the address the mail went to; must still be the account's when used
-	next      string // in-app path to land on after a login
+	email     string  // the address the mail went to; must still be the account's when used
+	next      string  // in-app path to land on after a login
+	newUser   User    // register only: the account to create
+	replaces  *string // confirm only: the address ("" for none) that email takes the place of, when it is a new one
 	expires   time.Time
 	attempts  int
 }
@@ -74,7 +88,7 @@ type emailAuth struct {
 	mailer AuthMailer
 	mu     sync.Mutex
 	reqs   map[string]*emailRequest // by request id
-	sends  map[string][]time.Time   // by "user:<id>" / "addr:<email>" / "server"
+	sends  map[string][]time.Time   // by "user:<id>" / "addr:<email>" / "server" / "register"
 }
 
 // WithEmailLogin turns email login on. A nil mailer leaves it off.
@@ -115,7 +129,7 @@ func (s *Service) RequestEmailLogin(email, next string) (string, error) {
 	email = u.VerifiedEmail // never the typed one: the lookup matches more loosely than sameMailbox
 	token, code := newToken(), newEmailCode()
 	req := &emailRequest{purpose: purposeLogin, tokenHash: hashToken(token), userID: u.ID, email: email, next: safeNextPath(next)}
-	if !s.email.add(id, code, req, s.now()) {
+	if !s.email.add(id, code, req, s.now(), "server") {
 		return id, nil
 	}
 	m := s.email.mailer
@@ -124,14 +138,18 @@ func (s *Service) RequestEmailLogin(email, next string) (string, error) {
 }
 
 // LoginWithEmailCode exchanges a request id + its emailed code for a session. Every failure is the same
-// ErrUnauthorized. Returns the user, the raw session token and the path to land on.
+// ErrUnauthorized, except a registration that lost its username or address meanwhile (ErrConflict).
+// Returns the user, the raw session token and the path to land on.
 func (s *Service) LoginWithEmailCode(requestID, code string) (User, string, string, error) {
 	if s.email == nil {
 		return User{}, "", "", ErrNotFound
 	}
-	req, ok := s.email.takeByCode(requestID, code, purposeLogin, "", s.now())
+	req, ok := s.email.takeByCode(requestID, code, "", s.now())
 	if !ok {
 		return User{}, "", "", ErrUnauthorized
+	}
+	if req.purpose == purposeRegister {
+		return s.finishEmailRegister(req)
 	}
 	return s.finishEmailLogin(req)
 }
@@ -161,8 +179,9 @@ func (s *Service) LoginWithEmailLink(token string) (User, string, string, error)
 	return s.finishEmailLogin(req)
 }
 
-// RequestEmailConfirm emails a confirmation code to the caller's own address.
-func (s *Service) RequestEmailConfirm(userID string) (string, error) {
+// RequestEmailConfirm emails a confirmation code to the caller's own address, or to newEmail when set: the
+// account then keeps its present address until the code is typed.
+func (s *Service) RequestEmailConfirm(userID, newEmail string) (string, error) {
 	if s.email == nil {
 		return "", ErrNotFound
 	}
@@ -170,14 +189,22 @@ func (s *Service) RequestEmailConfirm(userID string) (string, error) {
 	if err != nil {
 		return "", ErrNotFound
 	}
-	if !validEmail(u.Email) {
+	email, replaces := strings.ToLower(u.Email), (*string)(nil)
+	if newEmail = strings.TrimSpace(strings.ToLower(newEmail)); newEmail != "" && !sameMailbox(newEmail, email) {
+		if !validEmail(newEmail) {
+			return "", fmt.Errorf("%w: invalid email", ErrInvalidInput)
+		}
+		if other, err := s.repo.GetUserByEmail(newEmail); err == nil && other.ID != u.ID {
+			return "", fmt.Errorf("%w: email taken", ErrConflict)
+		}
+		email, replaces = newEmail, &u.Email
+	} else if !validEmail(u.Email) {
 		return "", fmt.Errorf("%w: save an email address first", ErrInvalidInput)
-	}
-	if u.EmailVerified() {
+	} else if u.EmailVerified() {
 		return "", fmt.Errorf("%w: this address is already confirmed", ErrInvalidInput)
 	}
-	id, code, email := newToken(), newEmailCode(), strings.ToLower(u.Email)
-	if !s.email.add(id, code, &emailRequest{purpose: purposeConfirm, userID: u.ID, email: email}, s.now()) {
+	id, code := newToken(), newEmailCode()
+	if !s.email.add(id, code, &emailRequest{purpose: purposeConfirm, userID: u.ID, email: email, replaces: replaces}, s.now(), "server") {
 		return "", ErrRateLimited
 	}
 	m := s.email.mailer
@@ -190,7 +217,7 @@ func (s *Service) ConfirmEmail(userID, requestID, code string) (User, error) {
 	if s.email == nil {
 		return User{}, ErrNotFound
 	}
-	req, ok := s.email.takeByCode(requestID, code, purposeConfirm, userID, s.now())
+	req, ok := s.email.takeByCode(requestID, code, userID, s.now())
 	if !ok {
 		return User{}, fmt.Errorf("%w: this code is wrong or has expired", ErrForbidden)
 	}
@@ -198,13 +225,25 @@ func (s *Service) ConfirmEmail(userID, requestID, code string) (User, error) {
 	if err != nil {
 		return User{}, ErrNotFound
 	}
-	if !sameMailbox(u.Email, req.email) { // changed since the mail went out
+	was := req.email
+	if req.replaces != nil {
+		was = *req.replaces
+	}
+	if !sameMailbox(u.Email, was) { // changed since the mail went out
 		return User{}, fmt.Errorf("%w: this code is wrong or has expired", ErrForbidden)
+	}
+	dropped := ""
+	if req.replaces != nil {
+		if u.EmailVerified() {
+			dropped = u.Email
+		}
+		u.Email = req.email
 	}
 	u.VerifiedEmail = req.email
 	if err := s.repo.UpdateUser(u); err != nil {
 		return User{}, err
 	}
+	s.emailAddressDropped(dropped, u.Username)
 	return u, nil
 }
 
@@ -241,9 +280,13 @@ func (s *Service) emailAddressDropped(old, username string) {
 
 // ---- pending requests ----
 
-// add stores the request if the send limits allow one more email.
-func (e *emailAuth) add(id, code string, req *emailRequest, now time.Time) bool {
-	if !e.reserve(now, "user:"+req.userID, "addr:"+req.email, "server") {
+// add stores the request if the send limits allow one more email to its address and account, and under quota.
+func (e *emailAuth) add(id, code string, req *emailRequest, now time.Time, quota ...string) bool {
+	keys := append([]string{"addr:" + req.email}, quota...)
+	if req.userID != "" {
+		keys = append(keys, "user:"+req.userID)
+	}
+	if !e.reserve(now, keys...) {
 		return false
 	}
 	req.codeHash = hashToken(id + ":" + code)
@@ -283,8 +326,8 @@ func (e *emailAuth) reserve(now time.Time, keys ...string) bool {
 				lastHour++
 			}
 		}
-		if k == "server" {
-			if lastHour >= emailServerPerHour {
+		if limit := map[string]int{"server": emailServerPerHour, "register": emailRegisterPerHour}[k]; limit > 0 {
+			if lastHour >= limit {
 				return false
 			}
 			continue
@@ -301,12 +344,13 @@ func (e *emailAuth) reserve(now time.Time, keys ...string) bool {
 }
 
 // takeByCode consumes the request when the code matches. A wrong code counts as an attempt; the last one
-// drops the request. userID, when set, must be the request's own.
-func (e *emailAuth) takeByCode(id, code string, p emailPurpose, userID string, now time.Time) (emailRequest, bool) {
+// drops the request. A confirmation needs the userID that asked for it; the others are for someone who is
+// not logged in, and userID is "".
+func (e *emailAuth) takeByCode(id, code, userID string, now time.Time) (emailRequest, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	req, ok := e.reqs[id]
-	if !ok || req.purpose != p || (userID != "" && req.userID != userID) {
+	if !ok || (req.purpose == purposeConfirm) != (userID != "") || (userID != "" && req.userID != userID) {
 		return emailRequest{}, false
 	}
 	if !now.Before(req.expires) {

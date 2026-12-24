@@ -207,6 +207,59 @@ test.describe.serial("with the option on", () => {
   });
 });
 
+test("an account made by email alone, its code typed after a reload, and its address changed", async ({ page, browser }) => {
+  const name = `mail_${stamp()}`;
+  const first = `${name}@example.org`;
+  await emailOn(page);
+  await page.goto("/register?next=%2Finvites");
+  await expect(page.getByText("Password (optional)")).toBeVisible();
+  await page.getByTestId("username").fill(`${name}x`);
+  await page.getByTestId("submit").click(); // neither a password nor an address
+  await expect(page.getByTestId("submit")).toBeVisible();
+  await page.getByTestId("email").fill(first);
+  await page.getByTestId("submit").click();
+  const mail = await mailTo(first);
+  expect(mail.link).toBe("");
+  await expect(page.getByTestId("register-sent")).toContainText(`@${name}x`);
+
+  // Second thoughts within the minute: said, not silently ignored. Unchanged details go back to the code.
+  await page.getByTestId("register-change").click();
+  await page.getByTestId("username").fill(name);
+  await page.getByTestId("submit").click();
+  await expect(page.getByText("An email was just sent to this address.")).toBeVisible();
+  await page.getByTestId("username").fill(`${name}x`);
+  await page.getByTestId("submit").click();
+  await expect(page.getByTestId("email-code")).toBeVisible();
+  await page.reload();
+  await page.getByTestId("email-code").fill(mail.code);
+  await page.getByTestId("email-code-submit").click();
+  await expect(page).toHaveURL(/\/invites$/);
+
+  await page.goto("/me");
+  await expect(page.getByTestId("email-confirmed")).toContainText(first);
+  await expect(page.getByTestId("pw-current")).toHaveCount(0);
+  await page.getByTestId("profile-email").fill("");
+  await page.getByTestId("profile-save").click();
+  await expect(page.getByText("must be confirmed before it replaces it")).toBeVisible();
+  await page.getByTestId("profile-email").fill(`new_${first}`);
+  await page.getByTestId("profile-save").click();
+  const change = await mailTo(`new_${first}`);
+  await expect(page.getByTestId("email-confirmed")).toContainText(first);
+  await page.getByTestId("email-change").getByTestId("email-code").fill(change.code);
+  await page.getByTestId("email-change").getByTestId("email-code-submit").click();
+  await expect(page.getByTestId("email-confirmed")).toContainText(`new_${first}`);
+  await mailTo(first, 2); // the old address is told
+
+  // The username is taken now.
+  const other = await (await browser.newContext()).newPage();
+  await emailOn(other);
+  await other.goto("/register");
+  await other.getByTestId("username").fill(`${name}x`);
+  await other.getByTestId("email").fill(`other_${first}`);
+  await other.getByTestId("submit").click();
+  await expect(other.getByText("username taken")).toBeVisible();
+});
+
 test("an unknown address gets the same screen, and no email", async ({ page }) => {
   const address = `nobody_${stamp()}@example.org`;
   await emailOn(page);

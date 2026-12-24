@@ -23,6 +23,13 @@ func (m mailBox) SendLogin(_, _, code, link string) error { m <- [2]string{code,
 func (m mailBox) SendConfirm(_, _, code string) error     { m <- [2]string{code, ""}; return nil }
 func (m mailBox) SendEmailChanged(_, _ string) error      { return nil }
 
+func (m mailBox) SendRegister(_, code string) error { m <- [2]string{code, ""}; return nil }
+func (m mailBox) SendAccountExists(_, _, code, link string) error {
+	m <- [2]string{code, link}
+	return nil
+}
+func (m mailBox) SendAddressInUse(_, _ string) error { return nil }
+
 func (m mailBox) read(t *testing.T) (string, string) {
 	t.Helper()
 	select {
@@ -158,5 +165,50 @@ func TestEmailLoginOffOverHTTP(t *testing.T) {
 	} {
 		resp, _ := c.do(r[0], r[1], nil)
 		mustStatus(t, resp, http.StatusNotFound)
+	}
+}
+
+// T215: an account without a password, over HTTP.
+func TestRegisterByEmailOverHTTP(t *testing.T) {
+	box := make(mailBox, 10)
+	svc := app.NewService(memrepo.New()).WithEmailLogin(box)
+	h, err := httpapi.Router(context.Background(), svc, engine.New(memstore.New().(store.HistoryAware)), nil, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	ann := &client{t: t, srv: srv}
+	form := map[string]string{"username": "ann", "displayName": "Ann", "email": "ann@example.org", "next": "/invites"}
+	resp, body := ann.do(http.MethodPost, "/api/auth/email/register", form)
+	mustStatus(t, resp, http.StatusAccepted)
+	if len(ann.jar) != 0 {
+		t.Fatal("logged in before the code")
+	}
+	code, _ := box.read(t)
+	resp, body = ann.do(http.MethodPost, "/api/auth/email/verify", map[string]string{"requestId": str(t, body, "requestId"), "code": code})
+	mustStatus(t, resp, http.StatusOK)
+	if str(t, body, "next") != "/invites" || string(body["emailVerified"]) != "true" || string(body["hasPassword"]) != "false" {
+		t.Fatalf("body = %v", body)
+	}
+	resp, _ = ann.do(http.MethodGet, "/api/me", nil)
+	mustStatus(t, resp, http.StatusOK)
+	resp, _ = ann.do(http.MethodPatch, "/api/me", map[string]string{"email": ""})
+	mustStatus(t, resp, http.StatusBadRequest)
+	resp, _ = ann.do(http.MethodPost, "/api/auth/email/register", form)
+	mustStatus(t, resp, http.StatusConflict)
+	resp, body = ann.do(http.MethodPost, "/api/me/email/confirm-request", map[string]string{"email": "new@example.org"})
+	mustStatus(t, resp, http.StatusAccepted)
+	code, _ = box.read(t)
+	resp, _ = ann.do(http.MethodPost, "/api/me/email/confirm", map[string]string{"requestId": str(t, body, "requestId"), "code": code})
+	mustStatus(t, resp, http.StatusOK)
+
+	off := newClient(t, memrepo.New())
+	resp, _ = off.do(http.MethodPost, "/api/auth/email/register", form)
+	mustStatus(t, resp, http.StatusNotFound)
+	off.registerLogin("bob", "pw")
+	_, body = off.do(http.MethodGet, "/api/me", nil)
+	if _, there := body["hasPassword"]; there {
+		t.Fatal("hasPassword is answered with the option off")
 	}
 }

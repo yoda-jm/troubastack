@@ -55,6 +55,7 @@ func (a *WebAPI) Mount(mux *http.ServeMux) {
 	// Email login (T213, emaillogin.go). Off: methods says so, the others answer 404.
 	mux.HandleFunc("GET /api/auth/methods", a.authMethods)
 	mux.HandleFunc("POST /api/auth/email/request", a.requestEmailLogin)
+	mux.HandleFunc("POST /api/auth/email/register", a.registerByEmail)
 	mux.HandleFunc("POST /api/auth/email/verify", a.verifyEmailLogin)
 	mux.HandleFunc("GET /api/auth/email/link/{token}", a.previewEmailLink)
 	mux.HandleFunc("POST /api/auth/email/link/{token}", a.useEmailLink)

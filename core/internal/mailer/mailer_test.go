@@ -292,3 +292,36 @@ func TestSenderIsNamed(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistrationEmails(t *testing.T) {
+	sent := func(send func(m *Mailer) error) map[string]string {
+		t.Helper()
+		s := &smtpServer{offerTLS: true}
+		if err := send(s.mailer(t, startSMTP(t, s), true, "https://band.example.org")); err != nil {
+			t.Fatal(err)
+		}
+		_, p := parts(t, <-s.msg)
+		return p
+	}
+	p := sent(func(m *Mailer) error { return m.SendRegister("new@example.org", "12345678") })
+	if got := p["text/plain"]; !strings.Contains(got, "1234 5678") || strings.Contains(got, "http") {
+		t.Fatalf("register: %s", got)
+	}
+	p = sent(func(m *Mailer) error {
+		return m.SendAccountExists("ann@example.org", "ann", "12345678", "/login-email/tok")
+	})
+	if got := p["text/plain"]; !strings.Contains(got, "@ann") || !strings.Contains(got, "https://band.example.org/login-email/tok") || p["image/png"] == "" {
+		t.Fatalf("account exists: %s", got)
+	}
+	// A username is free text: only a plain word is shown to an address nobody has confirmed.
+	for name, shown := range map[string]bool{"ann_2": true, "Zo\u00eb": true, "evil.example": false, "win a prize": false, "http://evil": false} {
+		for _, send := range []func(m *Mailer) error{
+			func(m *Mailer) error { return m.SendAddressInUse("ann@example.org", name) },
+			func(m *Mailer) error { return m.SendConfirm("ann@example.org", name, "12345678") },
+		} {
+			if got := sent(send)["text/plain"]; strings.Contains(got, name) != shown {
+				t.Errorf("%q shown = %v, want %v: %s", name, !shown, shown, got)
+			}
+		}
+	}
+}

@@ -17,12 +17,13 @@ func (a *WebAPI) authMethods(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"password": true, "email": a.svc.EmailLoginEnabled()})
 }
 
-// meBody is the caller's own account, as every login and /api/me answer it. emailVerified appears only when the server offers email login, so an
+// meBody is the caller's own account, as every login and /api/me answer it. emailVerified and hasPassword appear only when the server offers email login, so an
 // instance without it answers exactly as before.
 func (a *WebAPI) meBody(u app.User) map[string]any {
 	body := map[string]any{"user": u.Public()}
 	if a.svc.EmailLoginEnabled() {
 		body["emailVerified"] = u.EmailVerified()
+		body["hasPassword"] = u.PasswordHash != "" // T215: an account made by email has none to change
 	}
 	return body
 }
@@ -36,6 +37,26 @@ func (a *WebAPI) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := a.svc.RequestEmailLogin(in.Email, in.Next)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeRequestID(w, id)
+}
+
+// registerByEmail (T215) asks for an account without a password. Nothing is created before its code comes back
+// to verifyEmailLogin.
+func (a *WebAPI) registerByEmail(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username    string `json:"username"`
+		DisplayName string `json:"displayName"`
+		Email       string `json:"email"`
+		Next        string `json:"next"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	id, err := a.svc.RequestEmailRegister(in.Username, in.DisplayName, in.Email, in.Next)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -96,8 +117,14 @@ func (a *WebAPI) finishEmailLogin(w http.ResponseWriter, r *http.Request) func(a
 	}
 }
 
-func (a *WebAPI) requestEmailConfirm(w http.ResponseWriter, _ *http.Request, u app.User) {
-	id, err := a.svc.RequestEmailConfirm(u.ID)
+func (a *WebAPI) requestEmailConfirm(w http.ResponseWriter, r *http.Request, u app.User) {
+	var in struct {
+		Email string `json:"email"` // T215: a new address to confirm before it replaces the present one
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	id, err := a.svc.RequestEmailConfirm(u.ID, in.Email)
 	if err != nil {
 		writeErr(w, err)
 		return
