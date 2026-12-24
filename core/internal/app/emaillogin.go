@@ -61,8 +61,9 @@ type AuthMailer interface {
 	SendRegister(to, code string) error
 	// SendAccountExists answers a registration with the address of an account: its login code and link.
 	SendAccountExists(to, username, code, linkPath string) error
-	// SendAddressInUse answers a registration with an address that an account has but never confirmed.
-	SendAddressInUse(to, username string) error
+	// SendAddressInUse answers a registration with an address that an account has but never confirmed. On a server
+	// without passwords that account needs a login link from the operator (T219).
+	SendAddressInUse(to, username string, noPasswords bool) error
 }
 
 type emailPurpose int
@@ -107,6 +108,17 @@ func (s *Service) EmailLoginEnabled() bool { return s.email != nil }
 // EmailVerified reports whether u's current address is confirmed.
 func (u User) EmailVerified() bool {
 	return u.Email != "" && sameMailbox(u.Email, u.VerifiedEmail)
+}
+
+// WithoutConfirmedEmail counts the accounts that cannot log in by email, out of all of them.
+func (s *Service) WithoutConfirmedEmail() (without, all int, err error) {
+	users, err := s.repo.ListUsers()
+	for _, u := range users {
+		if !u.EmailVerified() {
+			without++
+		}
+	}
+	return without, len(users), err
 }
 
 // sameMailbox ignores case only. Not strings.EqualFold: that also equates lookalikes such as U+017F (long s)

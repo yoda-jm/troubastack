@@ -28,7 +28,7 @@ func (m mailBox) SendAccountExists(_, _, code, link string) error {
 	m <- [2]string{code, link}
 	return nil
 }
-func (m mailBox) SendAddressInUse(_, _ string) error { return nil }
+func (m mailBox) SendAddressInUse(_, _ string, _ bool) error { return nil }
 
 func (m mailBox) read(t *testing.T) (string, string) {
 	t.Helper()

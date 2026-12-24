@@ -131,3 +131,21 @@ func TestLoad_MDNSInversion(t *testing.T) {
 		t.Fatal("TROUBA_NO_MDNS=1 should disable mdns")
 	}
 }
+
+// T219: a typing mistake must not turn off passwords or encryption.
+func TestAnUnknownYesNoValueIsIgnored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.ini")
+	if err := os.WriteFile(path, []byte("[auth]\npassword_login = flase\nemail_login = YES\n[smtp]\ntls =\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path, true)
+	if err != nil || !c.Auth.PasswordLogin || !c.Auth.EmailLogin || !c.SMTP.TLS {
+		t.Fatalf("file: %+v %+v %v", c.Auth, c.SMTP, err)
+	}
+	t.Setenv("TROUBA_SMTP_TLS", "ture")
+	t.Setenv("TROUBA_EMAIL_LOGIN", "nope")
+	t.Setenv("TROUBA_PASSWORD_LOGIN", "off")
+	if c, _ = Load(path, true); c.Auth.PasswordLogin || !c.Auth.EmailLogin || !c.SMTP.TLS {
+		t.Fatalf("env: %+v %+v", c.Auth, c.SMTP)
+	}
+}

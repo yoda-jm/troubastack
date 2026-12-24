@@ -593,6 +593,8 @@ type Repo interface {
 	GetUser(id string) (User, error)
 	GetUserByUsername(username string) (User, error)
 	GetUserByEmail(email string) (User, error)
+	// ListUsers returns every account, in no order.
+	ListUsers() ([]User, error)
 	UpdateUser(u User) error
 
 	// Sessions.

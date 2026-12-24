@@ -30,8 +30,8 @@ export function Profile() {
         emailIsOnlyKey={user.hasPassword === false && user.emailVerified === true}
         onSaved={refresh}
       />
-      {user.email && user.emailVerified !== undefined && (
-        <EmailAccess key={user.email} email={user.email} confirmed={user.emailVerified} hasPassword={user.hasPassword !== false} onConfirmed={refresh} />
+      {user.emailVerified !== undefined && (user.email || user.hasPassword === false) && (
+        <EmailAccess key={user.email} email={user.email ?? ""} confirmed={user.emailVerified} hasPassword={user.hasPassword !== false} onConfirmed={refresh} />
       )}
       <Devices />
       {user.hasPassword !== false && <ChangePassword />}
@@ -165,7 +165,8 @@ function EditProfile({
 }
 
 /** EmailAccess (T213) says whether the saved address can log in, and confirms it. Not rendered when the server does
- *  not offer email login. A card of its own, right under the address: its code form cannot nest in the profile form. */
+ *  not offer email login. Someone let in by the operator's link, on a server without passwords, is told that they need
+ *  a confirmed address to get in again (T219). A card of its own, right under the address: its code form cannot nest in the profile form. */
 function EmailAccess({
   email,
   confirmed,
@@ -187,10 +188,19 @@ function EmailAccess({
         </p>
       ) : (
         <>
-          <p>
-            <strong>{email}</strong> is not confirmed yet. Confirm it to be able to log in without your password.
+          <p data-testid="email-unconfirmed">
+            {email ? (
+              <>
+                <strong>{email}</strong> is not confirmed yet.
+              </>
+            ) : (
+              "Your account has no email address."
+            )}{" "}
+            {hasPassword
+              ? "Confirm it to be able to log in without your password."
+              : `Next time, you will need a new login link from the person who runs this server. To log in by yourself, ${email ? "confirm it" : "add your address above, then confirm it"}.`}
           </p>
-          <ConfirmEmailCode email={email} onConfirmed={() => void onConfirmed()} />
+          {email && <ConfirmEmailCode email={email} onConfirmed={() => void onConfirmed()} />}
         </>
       )}
     </section>

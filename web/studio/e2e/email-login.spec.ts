@@ -291,6 +291,28 @@ test("a server without passwords shows none, from registering to the members of 
   await expect(page.getByTestId("password-login")).toHaveCount(0);
 });
 
+test("without passwords, someone with no confirmed address is told how to get in (T219)", async ({ page }) => {
+  await emailOn(page, MAIL_ONLY_CORE);
+  await page.goto("/login");
+  await expect(page.getByTestId("email-login-help")).toContainText("ask the person who runs this server");
+  await page.getByTestId("email-login-address").fill(`nobody_${stamp()}@example.org`);
+  await page.getByTestId("email-login-send").click();
+  await expect(page.getByTestId("email-login-sent")).toBeVisible();
+  await expect(page.getByTestId("email-login-help")).toBeVisible();
+
+  // Let in by the operator's link.
+  const me = { id: "u", username: "ann", displayName: "Ann", avatarKind: "" };
+  let email = "";
+  await page.route("**/api/me", (route) => route.fulfill({ json: { user: { ...me, email }, emailVerified: false, hasPassword: false } }));
+  await page.goto("/me");
+  await expect(page.getByTestId("email-unconfirmed")).toContainText("no email address. Next time, you will need a new login link");
+  await expect(page.getByTestId("email-confirm")).toHaveCount(0);
+  email = "ann@example.org";
+  await page.reload();
+  await expect(page.getByTestId("email-unconfirmed")).toContainText("Next time, you will need a new login link");
+  await expect(page.getByTestId("email-confirm")).toBeVisible();
+});
+
 test("a server with neither passwords nor emails says so", async ({ page }) => {
   await page.route("**/api/auth/methods", (route) => route.fulfill({ json: { password: false, email: false } }));
   for (const path of ["/login", "/register"]) {

@@ -55,7 +55,7 @@ func (s *Service) answerKnownAddress(owner User, typed, id, code, next string) {
 		// address can be a lookalike of the stored one (see sameMailbox), so the email goes to the stored one.
 		to := strings.ToLower(owner.Email)
 		if s.email.reserve(now, "user:"+owner.ID, "addr:"+to) {
-			go logMailError("address-in-use", func() error { return m.SendAddressInUse(to, owner.Username) })
+			go logMailError("address-in-use", func() error { return m.SendAddressInUse(to, owner.Username, s.noPasswords) })
 		}
 		return
 	}

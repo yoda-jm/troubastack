@@ -6,6 +6,8 @@
 package memrepo
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -101,6 +103,12 @@ func (r *Repo) GetUserByUsername(username string) (app.User, error) {
 		}
 	}
 	return app.User{}, app.ErrNotFound
+}
+
+func (r *Repo) ListUsers() ([]app.User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Collect(maps.Values(r.users)), nil
 }
 
 func (r *Repo) GetUserByEmail(email string) (app.User, error) {

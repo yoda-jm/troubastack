@@ -7,6 +7,13 @@ import { type EmailSent, recentSent, saveSent } from "../emailSent";
 import { EmailCode } from "./EmailCode";
 import { ErrorBanner } from "./ErrorBanner";
 
+/** T219: shown to everyone, as saying it only where it applies would tell whether an address has an account. */
+const noAddress = (
+  <p className="muted" data-testid="email-login-help">
+    If you never confirmed one, ask the person who runs this server for a login link.
+  </p>
+);
+
 /**
  * EmailLogin is the login page's second way in (T213): ask for the address, then for the code of the email. Its link
  * does the same on /login-email/. The server never says whether the address is known or confirmed, so this must not
@@ -67,9 +74,8 @@ export function EmailLogin({ next, onPassword }: { next: string; onPassword?: ()
                 required
               />
             </label>
-            <p className="muted">{onPassword
-                ? "It works with an address you have confirmed in your profile."
-                : "It works with the address of your account."}</p>
+            <p className="muted">It works with an address you have confirmed in your profile.</p>
+            {!onPassword && noAddress}
             <button type="submit" data-testid="email-login-send" disabled={busy}>
               {busy ? "Sending…" : "Email me a login link"}
             </button>
@@ -80,6 +86,7 @@ export function EmailLogin({ next, onPassword }: { next: string; onPassword?: ()
               If <strong>{sent.email}</strong> is confirmed on an account, an email is on its way. Open its link, or type
               its code here. Check the spam folder too.
             </p>
+            {!onPassword && noAddress}
             <EmailCode
               sentAt={sent.at}
               submitLabel="Log in"

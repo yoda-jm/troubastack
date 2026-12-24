@@ -22,6 +22,14 @@ func mailerConfig(cfg config.Config) mailer.Config {
 // warns and leaves it off rather than stopping the server. auth.password_login = false holds even then (T216):
 // a broken [smtp] must not bring passwords back.
 func wireEmailLogin(cfg config.Config, svc *app.Service) {
+	defer func() { // whom the operator would leave out, or has left out, without passwords
+		if !svc.EmailLoginEnabled() && !svc.PasswordsOff() {
+			return
+		}
+		if n, all, err := svc.WithoutConfirmedEmail(); err == nil && n > 0 {
+			log.Printf("troubacore: %d of %d accounts have no confirmed email address: without passwords (auth.password_login = false), each needs a link from `troubacore login-link <username>`", n, all)
+		}
+	}()
 	if !cfg.Auth.PasswordLogin {
 		svc.WithoutPasswords()
 		defer func() {

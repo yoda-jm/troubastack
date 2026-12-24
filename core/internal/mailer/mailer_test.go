@@ -313,10 +313,15 @@ func TestRegistrationEmails(t *testing.T) {
 	if got := p["text/plain"]; !strings.Contains(got, "@ann") || !strings.Contains(got, "https://band.example.org/login-email/tok") || p["image/png"] == "" {
 		t.Fatalf("account exists: %s", got)
 	}
+	for noPasswords, want := range map[bool]string{false: "Log in to that account", true: "ask the person who runs the server for a login link"} {
+		if got := sent(func(m *Mailer) error { return m.SendAddressInUse("ann@example.org", "ann", noPasswords) })["text/plain"]; !strings.Contains(strings.Join(strings.Fields(got), " "), want) {
+			t.Fatalf("address in use, no passwords = %v: %s", noPasswords, got)
+		}
+	}
 	// A username is free text: only a plain word is shown to an address nobody has confirmed.
 	for name, shown := range map[string]bool{"ann_2": true, "Zo\u00eb": true, "evil.example": false, "win a prize": false, "http://evil": false} {
 		for _, send := range []func(m *Mailer) error{
-			func(m *Mailer) error { return m.SendAddressInUse("ann@example.org", name) },
+			func(m *Mailer) error { return m.SendAddressInUse("ann@example.org", name, false) },
 			func(m *Mailer) error { return m.SendConfirm("ann@example.org", name, "12345678") },
 		} {
 			if got := sent(send)["text/plain"]; strings.Contains(got, name) != shown {

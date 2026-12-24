@@ -11,6 +11,7 @@ package config
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -243,7 +244,7 @@ func Load(path string, explicit bool) (Config, error) {
 		}
 		for _, k := range knobs {
 			if sec, err := f.GetSection(k.section); err == nil && sec.HasKey(k.key) {
-				k.set(&c, sec.Key(k.key).String())
+				k.apply(&c, sec.Key(k.key).String(), path)
 			}
 		}
 	}
@@ -261,9 +262,19 @@ func Load(path string, explicit bool) (Config, error) {
 			k.set(&c, boolStr(v != "1"))
 			continue
 		}
-		k.set(&c, v)
+		k.apply(&c, v, k.env)
 	}
 	return c, nil
+}
+
+// apply sets the knob to v, read from source. A yes/no value it does not recognise is ignored with a warning: read as
+// "no", a typing mistake would turn off passwords or encryption.
+func (k knob) apply(c *Config, v, source string) {
+	if (k.kind == kindBool || k.kind == kindBoolInv) && !isBool(v) {
+		log.Printf("troubacore: WARNING: %s: %q is neither yes nor no for %s.%s, so it is ignored", source, v, k.section, k.key)
+		return
+	}
+	k.set(c, v)
 }
 
 // PrintDefault renders the fully-commented example INI (every knob at its default,
@@ -321,6 +332,14 @@ func boolStr(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+func isBool(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on", "0", "false", "no", "off":
+		return true
+	}
+	return false
 }
 
 func parseBool(v string) bool {

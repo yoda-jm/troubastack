@@ -112,3 +112,28 @@ func TestLoginLink(t *testing.T) {
 		t.Fatalf("a day later: %v", err)
 	}
 }
+
+// T219: the operator can see whom the mode would leave out, and those people are told whom to ask.
+func TestAccountsLeftOutWithoutPasswords(t *testing.T) {
+	repo, err := filerepo.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []app.Repo{memrepo.New(), repo} {
+		r := newEmailRig(t, repo)
+		r.member("ann")
+		for _, u := range [][2]string{{"bob", "bob@example.org"}, {"cleo", ""}} {
+			if _, err := r.svc.Register(u[0], "", "pw", u[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, all, err := r.svc.WithoutConfirmedEmail(); n != 2 || all != 3 || err != nil {
+			t.Fatalf("%d of %d, %v, want 2 of 3", n, all, err)
+		}
+		r.svc.WithoutPasswords()
+		r.register("bob2", "bob@example.org")
+		if m := r.next(); m.kind != "in-use, ask for a link" {
+			t.Fatalf("email = %+v", m)
+		}
+	}
+}

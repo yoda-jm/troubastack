@@ -71,7 +71,8 @@ sent to the new address creates the account.
 the password fields disappear from Studio.
 
 1. Set up the email login above and check it with `test-email`.
-2. Have each person confirm their address in their profile while they still have a password.
+2. Have each person confirm their address in their profile while they still have a password. At boot, the log says how
+   many accounts have no confirmed address (`docker compose logs troubacore`).
 3. Set `TROUBA_PASSWORD_LOGIN=false`, then `docker compose up -d`. Devices already logged in stay logged in.
 
 Someone without a confirmed address, or who no longer receives the emails, gets a one-time link from you:

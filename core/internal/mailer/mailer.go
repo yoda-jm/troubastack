@@ -130,11 +130,14 @@ func (m *Mailer) SendRegister(to, code string) error {
 }
 
 // SendAddressInUse answers a registration with an address that an account has but never confirmed.
-func (m *Mailer) SendAddressInUse(to, username string) error {
+func (m *Mailer) SendAddressInUse(to, username string, noPasswords bool) error {
+	way := "Log in to that account and confirm the address in its profile, or register with another address."
+	if noPasswords {
+		way = "If the account is yours, ask the person who runs the server for a login link, then confirm the address in its profile. Or register with another address."
+	}
 	return m.send(to, "This address is already used on "+m.site, content{
 		Site: m.site, Title: "This address is already used",
-		Intro: "No account was created on " + m.site + ": " + account(username) + " already uses this address, but never confirmed it. " +
-			"Log in to that account and confirm the address in its profile, or register with another address.",
+		Intro: "No account was created on " + m.site + ": " + account(username) + " already uses this address, but never confirmed it. " + way,
 		Outro: "If you did not ask for this, ignore this email.",
 	}, nil)
 }

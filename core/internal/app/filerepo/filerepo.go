@@ -10,9 +10,11 @@ package filerepo
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -269,6 +271,12 @@ func (r *Repo) GetUserByUsername(username string) (app.User, error) {
 		}
 	}
 	return app.User{}, app.ErrNotFound
+}
+
+func (r *Repo) ListUsers() ([]app.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Collect(maps.Values(r.d.Users)), nil
 }
 
 func (r *Repo) GetUserByEmail(email string) (app.User, error) {

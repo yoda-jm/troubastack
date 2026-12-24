@@ -17,8 +17,9 @@ func (a *WebAPI) authMethods(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"password": !a.svc.PasswordsOff(), "email": a.svc.EmailLoginEnabled()})
 }
 
-// meBody is the caller's own account, as every login and /api/me answer it. emailVerified and hasPassword appear only when the server offers email login (hasPassword also when it takes no password), so an
-// instance without it answers exactly as before.
+// meBody is the caller's own account, as every login and /api/me answer it. emailVerified and hasPassword appear only
+// when the server offers email login (hasPassword also when it takes no password), so an instance without it answers
+// exactly as before.
 func (a *WebAPI) meBody(u app.User) map[string]any {
 	body := map[string]any{"user": u.Public()}
 	if a.svc.EmailLoginEnabled() {

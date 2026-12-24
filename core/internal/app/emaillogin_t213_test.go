@@ -40,8 +40,12 @@ func (f fakeMailer) SendAccountExists(to, _, code, link string) error {
 	f.out <- sentMail{"exists", to, code, link}
 	return nil
 }
-func (f fakeMailer) SendAddressInUse(to, _ string) error {
-	f.out <- sentMail{"in-use", to, "", ""}
+func (f fakeMailer) SendAddressInUse(to, _ string, noPasswords bool) error {
+	kind := "in-use"
+	if noPasswords {
+		kind = "in-use, ask for a link"
+	}
+	f.out <- sentMail{kind, to, "", ""}
 	return nil
 }
 
