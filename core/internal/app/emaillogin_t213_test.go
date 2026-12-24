@@ -240,41 +240,77 @@ func TestEmailSendLimits(t *testing.T) {
 	r.now = r.now.Add(time.Minute)
 	r.request("ann@example.org")
 	r.none("sixth in an hour")
-	sent := 5
-	for i := 0; i < 8; i++ {
+	// Logging in has no daily limit (VLL), even once other emails to the address have reached theirs.
+	registered := 0
+	for i := 0; i < 12; i++ {
 		r.now = r.now.Add(61 * time.Minute)
-		r.request("ann@example.org")
+		r.register("other", "ann@example.org")
 		select {
 		case <-r.mail.out:
-			sent++
+			registered++
 		case <-time.After(50 * time.Millisecond):
 		}
+		r.now = r.now.Add(2 * time.Minute)
+		r.request("ann@example.org")
+		if m := r.next(); m.kind != "login" {
+			t.Fatalf("email = %+v", m)
+		}
 	}
-	if sent != 10 {
-		t.Fatalf("%d emails in a day, want 10", sent)
+	if registered != 3 { // 5 emails before, then two more each time: 5, 7 and 9 are under 10
+		t.Fatalf("%d emails about a registration, want 3", registered)
 	}
-	r.now = r.now.Add(24 * time.Hour)
-	r.request("ann@example.org")
-	r.next()
 }
 
-func TestEmailServerWideLimit(t *testing.T) {
+// Each kind of email has its own limit for the whole server: one running out leaves the others alone.
+func TestEmailServerWideLimits(t *testing.T) {
 	repo := memrepo.New()
 	r := newEmailRig(t, repo)
-	var last error
-	sent := 0
-	for i := 0; i < 61; i++ {
-		name := fmt.Sprintf("u%d", i)
-		u := app.User{ID: name, Username: name, Email: name + "@example.org"} // straight into the repo: 61 bcrypt hashes are slow
+	r.mail.out = make(chan sentMail, 200)
+	r.svc.WithEmailLogin(r.mail)
+	add := func(name string, confirmed bool) app.User { // straight into the repo: bcrypt hashes are slow
+		u := app.User{ID: name, Username: name, Email: name + "@example.org"}
+		if confirmed {
+			u.VerifiedEmail = u.Email
+		}
 		if err := repo.CreateUser(u); err != nil {
 			t.Fatal(err)
 		}
-		if _, last = r.svc.RequestEmailConfirm(u.ID, ""); last == nil {
-			sent++
+		return u
+	}
+	mover := add("mover", true)
+	moved, err := r.svc.RequestEmailConfirm(mover.ID, "moved@example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := r.next().code
+
+	for i := 0; i < 30; i++ {
+		_, err := r.svc.RequestEmailConfirm(add(fmt.Sprintf("c%d", i), false).ID, "")
+		if want := i == 29; errors.Is(err, app.ErrRateLimited) != want { // mover's was the first of the 30
+			t.Fatalf("confirmation %d: %v", i+2, err)
 		}
 	}
-	if sent != 60 || !errors.Is(last, app.ErrRateLimited) {
-		t.Fatalf("sent %d (last: %v), want 60 then ErrRateLimited", sent, last)
+	for i := 0; i < 29; i++ {
+		r.next()
+	}
+	for i := 0; i < 61; i++ {
+		add(fmt.Sprintf("l%d", i), true)
+		r.request(fmt.Sprintf("l%d@example.org", i))
+	}
+	for i := 0; i < 60; i++ {
+		if m := r.next(); m.kind != "login" {
+			t.Fatalf("email = %+v", m)
+		}
+	}
+	r.none("login email 61")
+	r.register("new", "new@example.org")
+	r.next()
+	// The warning to a replaced address is never held back.
+	if _, err := r.svc.ConfirmEmail(mover.ID, moved, code); err != nil {
+		t.Fatal(err)
+	}
+	if m := r.next(); m.kind != "changed" || m.to != "mover@example.org" {
+		t.Fatalf("email = %+v", m)
 	}
 }
 

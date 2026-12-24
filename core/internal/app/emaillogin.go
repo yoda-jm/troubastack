@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math/big"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,13 +39,14 @@ const (
 	emailCodeDigits  = 8
 	emailMaxAttempts = 5
 
-	emailMinGap        = time.Minute
-	emailMaxPerHour    = 5
-	emailMaxPerDay     = 10
-	emailServerPerHour = 60
-	// Registrations have their own hourly limit, so that a wave of them cannot stop people from logging in.
-	emailRegisterPerHour = 20
+	emailMinGap     = time.Minute
+	emailMaxPerHour = 5
+	emailMaxPerDay  = 10 // not for a login email, which can be the only way in
 )
+
+// emailServerHourly limits each kind of email for the whole server. They are counted apart, so that login emails
+// depend on no other kind.
+var emailServerHourly = map[string]int{"login": 60, "confirm": 30, "register": 20}
 
 // AuthMailer delivers the emails of this feature. The implementation (internal/mailer) owns the wording.
 type AuthMailer interface {
@@ -88,7 +90,7 @@ type emailAuth struct {
 	mailer AuthMailer
 	mu     sync.Mutex
 	reqs   map[string]*emailRequest // by request id
-	sends  map[string][]time.Time   // by "user:<id>" / "addr:<email>" / "server" / "register"
+	sends  map[string][]time.Time   // by "user:<id>" / "addr:<email>" / a kind of emailServerHourly
 }
 
 // WithEmailLogin turns email login on. A nil mailer leaves it off.
@@ -129,7 +131,7 @@ func (s *Service) RequestEmailLogin(email, next string) (string, error) {
 	email = u.VerifiedEmail // never the typed one: the lookup matches more loosely than sameMailbox
 	token, code := newToken(), newEmailCode()
 	req := &emailRequest{purpose: purposeLogin, tokenHash: hashToken(token), userID: u.ID, email: email, next: safeNextPath(next)}
-	if !s.email.add(id, code, req, s.now(), "server") {
+	if !s.email.add(id, code, req, s.now(), "login") {
 		return id, nil
 	}
 	m := s.email.mailer
@@ -204,7 +206,7 @@ func (s *Service) RequestEmailConfirm(userID, newEmail string) (string, error) {
 		return "", fmt.Errorf("%w: this address is already confirmed", ErrInvalidInput)
 	}
 	id, code := newToken(), newEmailCode()
-	if !s.email.add(id, code, &emailRequest{purpose: purposeConfirm, userID: u.ID, email: email, replaces: replaces}, s.now(), "server") {
+	if !s.email.add(id, code, &emailRequest{purpose: purposeConfirm, userID: u.ID, email: email, replaces: replaces}, s.now(), "confirm") {
 		return "", ErrRateLimited
 	}
 	m := s.email.mailer
@@ -269,9 +271,10 @@ func (s *Service) emailRequestUser(req emailRequest) (User, error) {
 	return u, nil
 }
 
-// emailAddressDropped warns an address that was confirmed and has just been replaced.
+// emailAddressDropped warns an address that was confirmed and has just been replaced. No limit applies: a warning must
+// not be lost, and each needs a confirmation first, which is limited.
 func (s *Service) emailAddressDropped(old, username string) {
-	if s.email == nil || old == "" || !s.email.reserve(s.now(), "server") {
+	if s.email == nil || old == "" {
 		return
 	}
 	m := s.email.mailer
@@ -319,6 +322,7 @@ func (e *emailAuth) reserve(now time.Time, keys ...string) bool {
 			e.sends[k] = kept
 		}
 	}
+	daily := !slices.Contains(keys, "login")
 	for _, k := range keys {
 		times, lastHour := e.sends[k], 0
 		for _, t := range times {
@@ -326,13 +330,13 @@ func (e *emailAuth) reserve(now time.Time, keys ...string) bool {
 				lastHour++
 			}
 		}
-		if limit := map[string]int{"server": emailServerPerHour, "register": emailRegisterPerHour}[k]; limit > 0 {
+		if limit := emailServerHourly[k]; limit > 0 {
 			if lastHour >= limit {
 				return false
 			}
 			continue
 		}
-		if lastHour >= emailMaxPerHour || len(times) >= emailMaxPerDay ||
+		if lastHour >= emailMaxPerHour || (daily && len(times) >= emailMaxPerDay) ||
 			(len(times) > 0 && now.Sub(times[len(times)-1]) < emailMinGap) {
 			return false
 		}

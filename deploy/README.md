@@ -60,9 +60,9 @@ Off by default. When it is on, a person whose address is confirmed can log in wi
   reset drops the confirmation.
 - **A wrong or missing setting never stops the server:** it logs a `WARNING` at boot and does not offer email login.
 - **Without `TROUBA_PUBLIC_URL`** (compose sets it from `DOMAIN`), emails carry the code only: no link, no QR.
-- **Limits:** one email a minute, 5 an hour and 10 a day per account; 60 an hour for the server. Links and codes
-  last 15 minutes, work once, and do not survive a restart. Someone who knows a member's address can use up that
-  member's emails; the password still works.
+- **Limits:** one email a minute, 5 an hour per account and address, and 10 a day except for logging in; 60 logins,
+  30 confirmations and 20 registrations an hour for the server. Links and codes last 15 minutes, work once, and do
+  not survive a restart.
 
 ## Config (env, set in the compose file)
 

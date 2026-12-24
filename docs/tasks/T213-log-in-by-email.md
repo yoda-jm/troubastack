@@ -51,7 +51,8 @@ Also decided:
 - The link is `<public_url>/login-email/<token>`. The address never comes from the request's Host header. With no
   `public_url` the email carries the code only.
 - 15 minutes, single use, 5 wrong codes, code bound to its request. Per account and address: 1 email a minute, 5 an
-  hour, 10 a day. 60 an hour for the server. Requests live in memory, as hashes.
+  hour, 10 a day. 60 an hour for the server (since T215, for each kind of email its own
+  limit, and no daily limit for a login). Requests live in memory, as hashes.
 - Changing the address ends the old one's access and warns it. A password reset drops the confirmation.
 
 ## Stage 2 — Studio

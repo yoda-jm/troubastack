@@ -31,8 +31,9 @@ Anyone can register, as before (VLL, choice 3).
 
 - Nothing is stored before the code is typed, so the username stays free until then.
 - `GET /api/me` and the logins answer `hasPassword`, only while the option is on.
-- Registrations have a limit of their own, 20 an hour for the server, so they cannot use up the emails people log in
-  with. The limits per address of T213 apply too, silently.
+- Each kind of email has its own hourly limit for the server: 60 logins, 30 confirmations, 20 registrations. So login
+  emails depend on no other kind. The limits per address of T213 apply too, silently for a registration.
+- Login emails no longer have a daily limit, only 5 an hour (VLL, 2026-12-24). The other emails keep 10 a day.
 - The registration email shows nothing the visitor typed. Other emails to an unconfirmed address name the account only
   when its username is a plain word: a username is free text, and could otherwise carry an advert or a link.
 

@@ -233,9 +233,18 @@ func TestTheOnlyKeyIsNotLost(t *testing.T) {
 		t.Fatalf("a first address: %+v %v", u, err)
 	}
 	r.none("there was no old address to warn")
-	// And one with a password still changes it freely.
+	// And one with a password still changes it freely. A code asked for before that no longer applies.
+	r.now = r.now.Add(2 * time.Minute)
+	id, err = r.svc.RequestEmailConfirm(dan.ID, "late@example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := r.next().code
 	other := "elsewhere@example.org"
 	if _, err := r.svc.UpdateProfile(dan.ID, app.ProfilePatch{Email: &other}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := r.svc.ConfirmEmail(dan.ID, id, late); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("a code from before the address changed: %v", err)
 	}
 }

@@ -231,7 +231,7 @@ input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
 }
 .auth-page h1 { text-align: center; }
 /* T213: the emailed code. Wide digits, as the email prints them. */
-.email-code { display: flex; flex-direction: column; gap: .7rem; }
+.email-code { display: flex; flex-direction: column; gap: .7rem; overflow-wrap: anywhere; }
 .email-code p, .email-code h2 { margin: 0; }
 .email-code > button { align-self: flex-start; }
 .auth-page .email-code > button { align-self: stretch; }
