@@ -302,7 +302,7 @@ class EmailLoginUiTest {
         type("Username", "ann"); type("Password", "wrong"); press("Connect")
         waitFor("Wrong username or password")
         waitUntil(timeoutMillis = 10_000) { core.calls.count { it == "GET /api/auth/methods" } == 2 }
-        waitForIdle()
+        Thread.sleep(500); waitForIdle() // the server counts the call before it answers: let the app take the answer
         onNodeWithText("Email me a login link").assertExists()
     }
 }
