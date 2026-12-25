@@ -35,6 +35,7 @@ class EmailLoginUiTest {
         @Volatile var offered = true
         @Volatile var passwords = true
         @Volatile var registered = ""
+        @Volatile var methodsDown = false
         @Volatile var linkGone = false
         @Volatile var next = ""
 
@@ -43,7 +44,9 @@ class EmailLoginUiTest {
             val who = """{"user":{"id":"u","username":"ann"},"emailVerified":true,"next":"$next"}"""
             return when {
                 line == "GET /api/version" -> Triple(200, "", """{"product":"troubastack","apiVersion":1,"version":"x"}""")
+                line == "GET /api/auth/methods" && methodsDown -> Triple(503, "", "{}")
                 line == "GET /api/auth/methods" -> Triple(200, "", """{"password":$passwords,"email":$offered}""")
+                (line == "POST /api/auth/login" || line == "POST /api/auth/register") && !passwords -> Triple(403, "", "{}")
                 line == "POST /api/auth/login" -> if ("right" in body) Triple(200, session, who) else Triple(401, "", "{}")
                 line == "POST /api/auth/email/register" ->
                     if ("taken" in body) Triple(409, "", "{}") else { registered = body; Triple(202, "", """{"requestId":"r1","expiresInSeconds":900}""") }
@@ -241,7 +244,7 @@ class EmailLoginUiTest {
         // Another name for the same address within the minute: the server would send nothing, and the code be useless.
         press("Back")
         onNode(hasSetTextAction() and hasText("Username")).performTextReplacement("anna"); press("Email me a code")
-        waitFor("An email was just sent to this address.")
+        waitFor("s before asking for another email.")
         onNode(hasSetTextAction() and hasText("Username")).performTextReplacement("ann"); press("Email me a code")
         waitFor("to create the account @ann")
         assertEquals(2, core.calls.count { it == "POST /api/auth/email/register" })
@@ -256,5 +259,50 @@ class EmailLoginUiTest {
         setContent { ConnectDialog(storage, transport, onClose = {}) }
         waitFor("nobody can sign in")
         onNodeWithText("Password").assertDoesNotExist()
+        // It says where the link goes: that tab must exist and take it.
+        onNodeWithText("Invite tab", substring = true).assertExists()
+        press("Invite")
+        onNodeWithText("Paste invite link").assertExists()
+    }
+
+    @Test
+    fun connect_whenTheFirstAnswerWasLost_asksAgainAfterARefusal() = runComposeUiTest {
+        core.passwords = false; core.methodsDown = true
+        storage.putSecret("coreUrl", core.origin)
+        setContent { ConnectDialog(storage, transport, onClose = {}) }
+        waitUntil(timeoutMillis = 10_000) { "GET /api/auth/methods" in core.calls }
+        core.methodsDown = false
+        type("Username", "ann"); type("Password", "right"); press("Connect")
+        waitFor("Email me a login link")
+        onNodeWithText("Password").assertDoesNotExist()
+    }
+
+    @Test
+    fun join_whenTheFirstAnswerWasLost_asksAgainAfterARefusal() = runComposeUiTest {
+        core.passwords = false; core.methodsDown = true
+        storage.putSecret("coreUrl", core.origin); storage.putSecret(SESSION_ORIGIN_KEY, core.origin)
+        setContent { JoinDialog("${core.origin}/join/inv", storage, transport, onClose = {}, onJoined = {}) }
+        waitUntil(timeoutMillis = 10_000) { "GET /api/auth/methods" in core.calls }
+        waitFor("New here? Create an account")
+        press("New here? Create an account")
+        core.methodsDown = false
+        type("Username", "ann"); type("Display name", "Ann"); type("Password", "right-password"); press("Create account")
+        waitFor("Email me a code")
+        onNodeWithText("Password").assertDoesNotExist()
+        press("Have an account? Sign in")
+        waitFor("Email me a login link")
+    }
+
+    @Test
+    fun aRefusedPassword_keepsTheFormAndTheEmailChoice_whenTheServerDoesNotAnswerAgain() = runComposeUiTest {
+        storage.putSecret("coreUrl", core.origin)
+        setContent { ConnectDialog(storage, transport, onClose = {}) }
+        waitFor("Email me a login link")
+        core.methodsDown = true
+        type("Username", "ann"); type("Password", "wrong"); press("Connect")
+        waitFor("Wrong username or password")
+        waitUntil(timeoutMillis = 10_000) { core.calls.count { it == "GET /api/auth/methods" } == 2 }
+        waitForIdle()
+        onNodeWithText("Email me a login link").assertExists()
     }
 }

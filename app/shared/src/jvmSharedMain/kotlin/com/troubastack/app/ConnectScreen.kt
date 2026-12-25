@@ -104,7 +104,8 @@ private fun ConnectContent(
     // typed one once they leave the field. Never the platform's starting address, never a half-typed host.
     var settledUrl by remember { mutableStateOf(storage.getSecret(CORE_URL_KEY)?.takeIf { it.isNotBlank() }) }
     var urlTyped by remember { mutableStateOf(false) }
-    val methods = loginMethods(settledUrl?.takeIf { it == serverUrl && normalizeOrigin(it) != null }, transport)
+    var refusals by remember { mutableStateOf(0) }
+    val methods = loginMethods(settledUrl?.takeIf { it == serverUrl && normalizeOrigin(it) != null }, transport, refusals)
     var byEmail by remember { mutableStateOf(false) }
 
     Column(
@@ -199,6 +200,7 @@ private fun ConnectContent(
                         onDone()
                     } else {
                         error = err
+                        settledUrl = serverUrl; refusals++
                     }
                 }
                 Unit

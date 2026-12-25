@@ -236,7 +236,7 @@ fun JoinDialog(
                         // appears if it identifies as a TroubaStack server. So no scary "we can't verify"
                         // warning here; the verification is real, not a disclaimer.
                         Text(
-                            "TroubaStage will check this is a TroubaStack server before " + if (s.emailLogin) "signing you in." else "asking for your password.",
+                            "TroubaStage will check this is a TroubaStack server before " + if (s.emailLogin) "signing you in." else "you sign in.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -337,7 +337,8 @@ private fun SignInStep(
     onSignedIn: () -> Unit,
 ) {
     var registering by remember { mutableStateOf(false) }
-    val methods = loginMethods(origin, transport)
+    var refusals by remember { mutableStateOf(0) }
+    val methods = loginMethods(origin, transport, refusals)
     var byEmail by remember { mutableStateOf(false) }
     // The remembered name belongs to the server in use, not to another one a link leads to.
     var username by remember { mutableStateOf(if (originOf(origin) == originOf(transport.currentOrigin)) storage.getSecret(LAST_USERNAME_KEY).orEmpty() else "") }
@@ -361,7 +362,7 @@ private fun SignInStep(
                 storage.putSecret(LAST_USERNAME_KEY, u) // A41: remember on success only
                 onSignedIn()
             } else {
-                error = err
+                error = err; refusals++
             }
         }
     }
@@ -387,7 +388,7 @@ private fun SignInStep(
                 when (transport.register(origin, username, displayName, password)) {
                     RegisterOutcome.Created -> signInThen(username.trim(), password) // keeps busy until sign-in resolves
                     RegisterOutcome.NameTaken -> { busy = false; error = "That name is taken — try another." }
-                    is RegisterOutcome.Failed -> { busy = false; error = "Couldn't create the account. Try again." }
+                    is RegisterOutcome.Failed -> { busy = false; error = "Couldn't create the account. Try again."; refusals++ }
                 }
             }
             Unit

@@ -31,18 +31,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** T213 — the ways of signing in to [server]. Passwords only until it answers, so a server without email login shows
- *  nothing new. A null [server] is not asked. */
+ *  nothing new. A null [server] is not asked. A new [refusals] count asks again: the first answer may have been lost, and
+ *  the password form does not work on a server without passwords. */
 @Composable
-internal fun loginMethods(server: String?, transport: HttpTransport): LoginMethods {
+internal fun loginMethods(server: String?, transport: HttpTransport, refusals: Int): LoginMethods {
     var answer by remember { mutableStateOf<Pair<String, LoginMethods>?>(null) }
-    LaunchedEffect(server) { if (server != null) answer = server to transport.loginMethods(server) }
+    LaunchedEffect(server, refusals) { if (server != null) transport.loginMethods(server)?.let { answer = server to it } }
     return answer?.takeIf { it.first == server }?.second ?: LoginMethods()
 }
 
 /** T217 — a server that takes no password and cannot send emails. */
 @Composable
 internal fun NoSignIn() = Text(
-    "This server can't send emails right now, so nobody can sign in. Ask the person who runs it for a login link.",
+    "This server can't send emails right now, so nobody can sign in. Ask the person who runs it for a login link, " +
+        "then paste it in the Invite tab of \"Connect to your band\".",
     style = MaterialTheme.typography.bodyMedium,
 )
 
@@ -82,7 +84,7 @@ internal fun EmailSignIn(
             when (r) {
                 is EmailRegisterOutcome.Asked -> { sent = r.request; code = "" }
                 EmailRegisterOutcome.NameTaken -> error = "That name is taken — try another."
-                is EmailRegisterOutcome.TooSoon -> error = "An email was just sent to this address. Try again in ${r.seconds} s."
+                is EmailRegisterOutcome.TooSoon -> error = "Wait ${r.seconds} s before asking for another email."
                 EmailRegisterOutcome.Busy -> error = "Too many accounts were asked for on this server. Try again in an hour."
                 is EmailRegisterOutcome.Failed, null -> error = "Couldn't ask for the email. Check the address and your connection."
             }
@@ -147,12 +149,13 @@ internal fun EmailSignIn(
                 modifier = Modifier.fillMaxWidth().submitOnEnter(canSignIn, signIn),
             )
             error?.let { ErrorLine(it) }
+            // Right under the field: after the other buttons it was cut off on a phone.
+            Button(enabled = canSignIn, onClick = signIn) { Text(if (busy) "Signing in…" else if (account != null) "Create account" else "Sign in") }
             val wait = secondsUntilResend(request)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { sent = null; error = null }, enabled = !busy) { Text(if (account != null) "Back" else "Use another address") }
                 TextButton(onClick = { ask(request.email, account) }, enabled = !busy && wait == 0) { Text(if (wait > 0) "Send again in $wait s" else "Send again") }
                 if (onScan != null && account == null) TextButton(onClick = onScan, enabled = !busy) { Text("Scan the QR code") }
-                Button(enabled = canSignIn, onClick = signIn) { Text(if (busy) "Signing in…" else if (account != null) "Create account" else "Sign in") }
             }
             if (onPassword != null) TextButton(onClick = onPassword, enabled = !busy) { Text("Use my password") }
         }

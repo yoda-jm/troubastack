@@ -10,7 +10,8 @@ new version of TroubaStage.
 - **An invited newcomer** creates the account in the app, by username, display name, address and code (T215), and goes
   on with the invitation. The app's password form would be refused there.
 - **Neither passwords nor emails:** the app says so, and whom to ask. The operator's login link of T216 opens in the
-  app like an emailed one.
+  app like an emailed one, and is pasted in the Invite tab of Connect.
+- **The first question got no answer:** the password form shows, is refused, and the app asks again.
 - Another username for the same address within a minute is refused in the app: the server would silently send no second
   email, and the code of the first would not match.
 

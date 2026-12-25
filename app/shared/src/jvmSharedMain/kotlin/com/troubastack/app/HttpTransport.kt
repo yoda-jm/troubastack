@@ -427,11 +427,11 @@ class HttpTransport(
     }
     @Serializable private class NoFields
 
-    /** The ways of signing in to [url]. Passwords only for an older server (404) and when it does not answer. */
-    suspend fun loginMethods(url: String): LoginMethods = quietly(LoginMethods()) {
+    /** The ways of signing in to [url]. Null for an older server (404) and when it does not answer. */
+    suspend fun loginMethods(url: String): LoginMethods? = quietly(null) {
         withTimeout(8_000) {
             val resp = client.get("${url.serverBase()}/api/auth/methods")
-            if (resp.status.isSuccess()) resp.body<AuthMethods>().let { LoginMethods(it.password, it.email) } else LoginMethods()
+            if (resp.status.isSuccess()) resp.body<AuthMethods>().let { LoginMethods(it.password, it.email) } else null
         }
     }
 
